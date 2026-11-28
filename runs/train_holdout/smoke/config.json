@@ -1,0 +1,14 @@
+{
+  "split": "train_holdout",
+  "k": 5,
+  "model": "mistral-small-latest",
+  "temperature": 0.0,
+  "max_tokens": 64,
+  "workers": 4,
+  "limit": 20,
+  "run_name": "smoke",
+  "corpus": "corpus.jsonl",
+  "index_dir": "bm25_index",
+  "dry_run": false,
+  "mock": null
+}

@@ -1,0 +1,53 @@
+"""Shared helpers: data splits + cached BM25 index."""
+import json
+import os
+import random
+
+import bm25s
+import Stemmer
+
+HOLDOUT_FILE = "train_holdout_ids.json"
+
+
+def load_corpus(path="corpus.jsonl"):
+    return [json.loads(l) for l in open(path)]
+
+
+def load_split(split, holdout_file=HOLDOUT_FILE, holdout_size=2000, seed=42, mock=None):
+    """split: 'train_holdout' (dev decisions) or 'dev' (final eval only)."""
+    hf_split = "validation" if split == "dev" else "train"
+    if mock:
+        data = json.load(open(mock))[hf_split]
+    else:
+        from datasets import load_dataset
+        data = load_dataset("hotpotqa/hotpot_qa", "distractor", split=hf_split)
+    if split == "train_holdout":
+        if os.path.exists(holdout_file):
+            keep = set(json.load(open(holdout_file)))
+        else:
+            all_ids = sorted(ex["id"] for ex in data)
+            keep = set(random.Random(seed).sample(all_ids, min(holdout_size, len(all_ids))))
+            json.dump(sorted(keep), open(holdout_file, "w"))
+        data = [ex for ex in data if ex["id"] in keep]
+    return list(data)
+
+
+class BM25Retriever:
+    """BM25 over title + text. Index is built once and cached to disk."""
+
+    def __init__(self, corpus, cache_dir="bm25_index", k1=1.2, b=0.75):
+        self.corpus = corpus
+        self.stemmer = Stemmer.Stemmer("english")
+        if os.path.isdir(cache_dir):
+            self.bm25 = bm25s.BM25.load(cache_dir)
+        else:
+            texts = [f"{d['title']}. {d['text']}" for d in corpus]
+            tok = bm25s.tokenize(texts, stopwords="en", stemmer=self.stemmer, show_progress=True)
+            self.bm25 = bm25s.BM25(k1=k1, b=b)
+            self.bm25.index(tok, show_progress=True)
+            self.bm25.save(cache_dir)
+
+    def search(self, queries, k):
+        tok = bm25s.tokenize(queries, stopwords="en", stemmer=self.stemmer, show_progress=False)
+        ids, scores = self.bm25.retrieve(tok, k=k, show_progress=True, n_threads=-1)
+        return ids, scores
