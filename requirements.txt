@@ -1,0 +1,4 @@
+datasets
+bm25s
+PyStemmer
+huggingface_hub

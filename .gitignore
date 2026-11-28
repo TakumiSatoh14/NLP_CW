@@ -1,0 +1,12 @@
+# environment
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# large generated data (rebuilt by build_corpus.py)
+corpus.jsonl
+*.parquet
+
+# secrets
+.env

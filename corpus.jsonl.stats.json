@@ -1,0 +1,9 @@
+{
+  "paragraphs_before_dedup": 973367,
+  "paragraphs_per_split": {
+    "train": 899667,
+    "validation": 73700
+  },
+  "paragraphs_after_dedup": 509315,
+  "unique_titles": 507494
+}
