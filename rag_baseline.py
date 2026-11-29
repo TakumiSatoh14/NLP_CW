@@ -34,6 +34,23 @@ SYSTEM_PROMPT = (
     "Reply in the format:\nAnswer: <answer>"
 )
 
+# closed-book: same answer-format instructions, no paragraphs (measures parametric knowledge)
+CLOSED_BOOK_PROMPT = (
+    "Answer the question from your own knowledge. "
+    "Give the shortest possible answer: an entity, date, number or short phrase, "
+    "not a sentence. If the question is a yes/no question, answer exactly 'yes' or 'no'. "
+    "Reply in the format:\nAnswer: <answer>"
+)
+
+
+def gold_paragraphs(ex):
+    """Oracle evidence: the gold paragraphs from the example's own context.
+    Uses supporting-fact titles -> ONLY allowed on train_holdout (analysis upper bound)."""
+    gold = set(ex["supporting_facts"]["title"])
+    ctx = ex["context"]
+    return [{"title": t, "text": "".join(s)}
+            for t, s in zip(ctx["title"], ctx["sentences"]) if t in gold]
+
 
 def format_context(docs):
     return "\n\n".join(f"[{i+1}] {d['title']}\n{d['text'].strip()}" for i, d in enumerate(docs))
@@ -105,7 +122,9 @@ limiter = RateLimiter(1.0)  # replaced in main() from --rps
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", choices=["train_holdout", "dev"], default="train_holdout")
-    ap.add_argument("--k", type=int, default=5, help="paragraphs given to the reader")
+    ap.add_argument("--mode", choices=["rag", "closed_book", "oracle"], default="rag",
+                    help="rag: BM25 top-k | closed_book: no paragraphs | oracle: gold paragraphs")
+    ap.add_argument("--k", type=int, default=5, help="paragraphs given to the reader (rag mode)")
     ap.add_argument("--model", default="mistral-small-latest")
     ap.add_argument("--temperature", type=float, default=0.0)
     ap.add_argument("--max_tokens", type=int, default=64)
@@ -121,6 +140,8 @@ def main():
     args = ap.parse_args()
 
     if args.split == "dev":
+        if args.mode == "oracle":
+            raise SystemExit("oracle mode feeds gold labels to the model; not allowed on Dev.")
         print("WARNING: Dev run. Only run the FINALISED method on Dev.")
 
     out_dir = os.path.join("runs", args.split, args.run_name)
@@ -131,9 +152,12 @@ def main():
     if args.limit:
         data = data[: args.limit]
 
-    corpus = load_corpus(args.corpus)
-    retriever = BM25Retriever(corpus, cache_dir=args.index_dir)
-    ids, _ = retriever.search([ex["question"] for ex in data], k=args.k)
+    if args.mode == "rag":
+        corpus = load_corpus(args.corpus)
+        retriever = BM25Retriever(corpus, cache_dir=args.index_dir)
+        ids, _ = retriever.search([ex["question"] for ex in data], k=args.k)
+    else:
+        ids = [None] * len(data)
 
     # resume: skip questions already answered in a previous (interrupted) run
     cache_path = os.path.join(out_dir, "cache.jsonl")
@@ -151,8 +175,16 @@ def main():
     lock = threading.Lock()
 
     def work(ex, row):
-        docs = [corpus[int(i)] for i in row]
-        out = llm(SYSTEM_PROMPT, build_prompt(ex["question"], docs))
+        if args.mode == "rag":
+            docs = [corpus[int(i)] for i in row]
+        elif args.mode == "oracle":
+            docs = gold_paragraphs(ex)
+        else:
+            docs = []
+        if args.mode == "closed_book":
+            out = llm(CLOSED_BOOK_PROMPT, f"Question: {ex['question']}")
+        else:
+            out = llm(SYSTEM_PROMPT, build_prompt(ex["question"], docs))
         rec = {"id": ex["id"], "answer": parse_answer(out["text"]), "raw": out["text"],
                "retrieved": [d["title"] for d in docs],
                "prompt_tokens": out["prompt_tokens"], "completion_tokens": out["completion_tokens"]}

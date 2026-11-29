@@ -7,6 +7,8 @@ __pycache__/
 # large generated data (rebuilt by build_corpus.py)
 corpus.jsonl
 *.parquet
-
+api_key.txt
 # secrets
+.env
+bm25_index/
 .env

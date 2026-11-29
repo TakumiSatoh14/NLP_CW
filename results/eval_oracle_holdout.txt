@@ -1,0 +1,7 @@
+group                     n       EM       F1
+ALL                    2000   0.8115   0.8891
+level=easy              404   0.7401   0.8394
+level=hard              353   0.6601   0.8101
+level=medium           1243   0.8777   0.9278
+type=bridge            1614   0.8154   0.8944
+type=comparison         386   0.7953   0.8670

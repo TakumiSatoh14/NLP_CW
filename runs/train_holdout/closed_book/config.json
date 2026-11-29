@@ -1,0 +1,16 @@
+{
+  "split": "train_holdout",
+  "mode": "closed_book",
+  "k": 5,
+  "model": "mistral-small-latest",
+  "temperature": 0.0,
+  "max_tokens": 64,
+  "workers": 2,
+  "rps": 1.0,
+  "limit": null,
+  "run_name": "closed_book",
+  "corpus": "corpus.jsonl",
+  "index_dir": "bm25_index",
+  "dry_run": false,
+  "mock": null
+}
