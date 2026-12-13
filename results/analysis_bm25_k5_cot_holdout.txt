@@ -1,0 +1,38 @@
+=== Run Analysis: runs/train_holdout/bm25_k5_cot (split=train_holdout, n=2000) ===
+
+Group                  n       EM       F1   AllGold  Calls/Q    Tok/Q
+ALL                 2000   0.6025   0.6908    0.4140     1.00      891
+type=bridge         1614   0.5651   0.6578    0.3947     1.00      913
+type=comparison      386   0.7591   0.8287    0.4948     1.00      799
+level=easy           404   0.6287   0.7427    0.5322     1.00      896
+level=medium        1243   0.6364   0.7047    0.3813     1.00      886
+level=hard           353   0.4533   0.5823    0.3938     1.00      901
+
+--- Retrieval-Bucket Migration (Hop-1 -> Final Evidence) ---
+
+[ALL] AllGold: Hop-1=0.4140 -> Final=0.4140 (delta=+0.0000)
+  Transition         n   Share       EM       F1
+  0/2 -> 0/2      155    7.8%   0.2129   0.2536
+  1/2 -> 1/2     1017   50.8%   0.5044   0.5982
+  2/2 -> 2/2      828   41.4%   0.7959   0.8863
+
+[bridge] AllGold: Hop-1=0.3947 -> Final=0.3947 (delta=+0.0000)
+  Transition         n   Share       EM       F1
+  0/2 -> 0/2      121    7.5%   0.1074   0.1476
+  1/2 -> 1/2      856   53.0%   0.4696   0.5675
+  2/2 -> 2/2      637   39.5%   0.7802   0.8760
+
+[comparison] AllGold: Hop-1=0.4948 -> Final=0.4948 (delta=+0.0000)
+  Transition         n   Share       EM       F1
+  0/2 -> 0/2       34    8.8%   0.5882   0.6310
+  1/2 -> 1/2      161   41.7%   0.6894   0.7615
+  2/2 -> 2/2      191   49.5%   0.8482   0.9206
+
+--- Error Taxonomy (n_errors=795 / 2000, error_rate=39.8%) ---
+  Hop-2 retrieval miss (searched, still <2/2 gold)           504 (63.4% of errors)
+  Reader/Synthesis error (had 2/2 gold)                      169 (21.3% of errors)
+  Total retrieval failure (0/2 -> 0/2 gold)                  122 (15.3% of errors)
+
+--- Paired Significance vs. runs/train_holdout/bm25_k5 (n=2000) ---
+  EM delta : +0.0340 (bootstrap p=0) | McNemar wins=155, losses=87 (p=1.655e-05)
+  F1 delta : +0.0475 (bootstrap p=0)

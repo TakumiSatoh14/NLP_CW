@@ -1,0 +1,16 @@
+type        evidence         n   share      EM      F1
+ALL         0/2 gold        82    4.1%  0.1341  0.1697
+ALL         1/2 gold       887   44.4%  0.4092  0.4849
+ALL         2/2 gold      1031   51.5%  0.7856  0.8690
+ALL         total         2000  100.0%  0.5920  0.6700
+
+bridge      0/2 gold        68    4.2%  0.1029  0.1311
+bridge      1/2 gold       780   48.3%  0.3769  0.4561
+bridge      2/2 gold       766   47.5%  0.7859  0.8732
+bridge      total         1614  100.0%  0.5595  0.6404
+
+comparison  0/2 gold        14    3.6%  0.2857  0.3571
+comparison  1/2 gold       107   27.7%  0.6449  0.6948
+comparison  2/2 gold       265   68.7%  0.7849  0.8569
+comparison  total          386  100.0%  0.7280  0.7938
+

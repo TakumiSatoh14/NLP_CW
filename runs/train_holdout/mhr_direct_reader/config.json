@@ -1,0 +1,33 @@
+{
+  "split": "train_holdout",
+  "mode": "direct_from_cache",
+  "backend": "batch",
+  "k1": 5,
+  "k2": 5,
+  "model": "mistral-small-latest",
+  "temperature": 0.0,
+  "max_tokens": 256,
+  "workers": 4,
+  "rps": 1.0,
+  "limit": null,
+  "tune_size": 40,
+  "run_name": "mhr_direct_reader",
+  "corpus": "corpus.jsonl",
+  "index_dir": "bm25_index",
+  "retrieval_cache": "runs/train_holdout/mhr_adaptive/cache.jsonl",
+  "no_title_anchor": false,
+  "dry_run": false,
+  "mock": null,
+  "summary": {
+    "n_questions": 2000,
+    "total_calls": 2000,
+    "avg_calls": 1.0,
+    "search_count": 0,
+    "search_rate": 0.0,
+    "sufficient_count": 0,
+    "prompt_tokens": 1817078,
+    "completion_tokens": 13067,
+    "avg_prompt_tokens": 908.5,
+    "avg_completion_tokens": 6.5
+  }
+}

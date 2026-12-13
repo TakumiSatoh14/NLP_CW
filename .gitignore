@@ -4,11 +4,11 @@ venv/
 __pycache__/
 *.pyc
 
-# large generated data (rebuilt by build_corpus.py)
+# large generated data (rebuilt by build_corpus.py / evaluate.py)
 corpus.jsonl
 *.parquet
+gold_*.json
 api_key.txt
 # secrets
 .env
 bm25_index/
-.env

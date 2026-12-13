@@ -1,0 +1,5 @@
+group                     n       EM       F1
+ALL                    7405   0.4344   0.5507
+level=hard             7405   0.4344   0.5507
+type=bridge            5918   0.3841   0.5084
+type=comparison        1487   0.6348   0.7188

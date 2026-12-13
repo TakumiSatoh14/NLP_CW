@@ -1,0 +1,33 @@
+{
+  "split": "train_holdout",
+  "mode": "cot_only",
+  "backend": "batch",
+  "k1": 5,
+  "k2": 5,
+  "model": "mistral-small-latest",
+  "temperature": 0.0,
+  "max_tokens": 256,
+  "workers": 4,
+  "rps": 1.0,
+  "limit": null,
+  "tune_size": 40,
+  "run_name": "bm25_k5_cot",
+  "corpus": "corpus.jsonl",
+  "index_dir": "bm25_index",
+  "retrieval_cache": null,
+  "no_title_anchor": false,
+  "dry_run": false,
+  "mock": null,
+  "summary": {
+    "n_questions": 2000,
+    "total_calls": 2000,
+    "avg_calls": 1.0,
+    "search_count": 0,
+    "search_rate": 0.0,
+    "sufficient_count": 0,
+    "prompt_tokens": 1527277,
+    "completion_tokens": 254523,
+    "avg_prompt_tokens": 763.6,
+    "avg_completion_tokens": 127.3
+  }
+}

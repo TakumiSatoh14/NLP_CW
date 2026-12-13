@@ -1,0 +1,57 @@
+=== Run Analysis: runs/train_holdout/mhr_always_2hop (split=train_holdout, n=2000) ===
+
+Group                  n       EM       F1   AllGold  Calls/Q    Tok/Q
+ALL                 2000   0.6870   0.7695    0.7655     2.00     2394
+type=bridge         1614   0.6654   0.7515    0.7472     2.00     2442
+type=comparison      386   0.7772   0.8447    0.8420     2.00     2193
+level=easy           404   0.6238   0.7319    0.7673     2.00     2411
+level=medium        1243   0.7490   0.8036    0.7707     2.00     2382
+level=hard           353   0.5411   0.6922    0.7450     2.00     2418
+
+--- Retrieval-Bucket Migration (Hop-1 -> Final Evidence) ---
+
+[ALL] AllGold: Hop-1=0.4140 -> Final=0.7655 (delta=+0.3515)
+  Transition         n   Share       EM       F1
+  0/2 -> 0/2       64    3.2%   0.0625   0.1041
+  0/2 -> 1/2       86    4.3%   0.5000   0.5566
+  0/2 -> 2/2        5    0.2%   0.4000   0.5683
+  1/2 -> 1/2      319   16.0%   0.4107   0.4943
+  1/2 -> 2/2      698   34.9%   0.7966   0.8721
+  2/2 -> 2/2      828   41.4%   0.7705   0.8637
+
+[bridge] AllGold: Hop-1=0.3947 -> Final=0.7472 (delta=+0.3525)
+  Transition         n   Share       EM       F1
+  0/2 -> 0/2       61    3.8%   0.0492   0.0810
+  0/2 -> 1/2       55    3.4%   0.4182   0.4889
+  0/2 -> 2/2        5    0.3%   0.4000   0.5683
+  1/2 -> 1/2      292   18.1%   0.4041   0.4881
+  1/2 -> 2/2      564   34.9%   0.8014   0.8786
+  2/2 -> 2/2      637   39.5%   0.7473   0.8480
+
+[comparison] AllGold: Hop-1=0.4948 -> Final=0.8420 (delta=+0.3472)
+  Transition         n   Share       EM       F1
+  0/2 -> 0/2        3    0.8%   0.3333   0.5741
+  0/2 -> 1/2       31    8.0%   0.6452   0.6767
+  1/2 -> 1/2       27    7.0%   0.4815   0.5610
+  1/2 -> 2/2      134   34.7%   0.7761   0.8449
+  2/2 -> 2/2      191   49.5%   0.8482   0.9161
+
+--- Sufficiency Gate Calibration (vs. True Hop-1 Gold Count) ---
+  Hop-1 Gold  Status           n   Share       EM       F1  Final 2/2
+  0/2 gold    SEARCH         155  100.0%   0.3161   0.3701       3.2%
+  1/2 gold    SEARCH        1017  100.0%   0.6755   0.7536      68.6%
+  2/2 gold    SEARCH         828  100.0%   0.7705   0.8637     100.0%
+  -> Search Recall on incomplete Hop-1 (<2/2): 100.0% (Premature Stop Rate: 0.0%)
+  -> Correct 1-Call Stop Rate on complete Hop-1 (2/2): 0.0%
+
+--- Hop-2 Title-Anchoring Contribution ---
+  Searched questions: 2000 | Title-index matched: 849 (42.4%) | Missing gold rescued by Hop-2: 789 | Directly rescued by Title-Anchor: 601 (76.2% of Hop-2 gold rescues)
+
+--- Error Taxonomy (n_errors=626 / 2000, error_rate=31.3%) ---
+  Reader/Synthesis error (had 2/2 gold)                      335 (53.5% of errors)
+  Hop-2 retrieval miss (searched, still <2/2 gold)           231 (36.9% of errors)
+  Total retrieval failure (0/2 -> 0/2 gold)                   60 ( 9.6% of errors)
+
+--- Paired Significance vs. runs/train_holdout/mhr_adaptive (n=2000) ---
+  EM delta : -0.0145 (bootstrap p=0.0372) | McNemar wins=80, losses=109 (p=0.04168)
+  F1 delta : -0.0110 (bootstrap p=0.0656)

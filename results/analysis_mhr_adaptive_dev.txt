@@ -1,0 +1,191 @@
+=== Run Analysis: runs/dev/mhr_adaptive (split=dev, n=7405) ===
+
+Group                  n       EM       F1   AllGold  Calls/Q    Tok/Q
+ALL                 7405   0.5403   0.6788    0.6826     1.52     1897
+type=bridge         5918   0.5034   0.6547    0.6455     1.52     1934
+type=comparison     1487   0.6873   0.7748    0.8305     1.51     1747
+level=easy             0   0.0000   0.0000    0.0000     0.00        0
+level=medium           0   0.0000   0.0000    0.0000     0.00        0
+level=hard          7405   0.5403   0.6788    0.6826     1.52     1897
+
+--- Retrieval-Bucket Migration (Hop-1 -> Final Evidence) ---
+
+[ALL] AllGold: Hop-1=0.3738 -> Final=0.6826 (delta=+0.3088)
+  Transition         n   Share       EM       F1
+  0/2 -> 0/2      260    3.5%   0.1115   0.1583
+  0/2 -> 1/2      332    4.5%   0.3976   0.4899
+  0/2 -> 2/2       17    0.2%   0.6471   0.7824
+  1/2 -> 1/2     1758   23.7%   0.3544   0.4873
+  1/2 -> 2/2     2270   30.7%   0.6269   0.7835
+  2/2 -> 2/2     2768   37.4%   0.6441   0.7855
+
+[bridge] AllGold: Hop-1=0.3383 -> Final=0.6455 (delta=+0.3072)
+  Transition         n   Share       EM       F1
+  0/2 -> 0/2      237    4.0%   0.0844   0.1283
+  0/2 -> 1/2      240    4.1%   0.3083   0.4108
+  0/2 -> 2/2       17    0.3%   0.6471   0.7824
+  1/2 -> 1/2     1621   27.4%   0.3325   0.4715
+  1/2 -> 2/2     1801   30.4%   0.6163   0.7873
+  2/2 -> 2/2     2002   33.8%   0.6119   0.7742
+
+[comparison] AllGold: Hop-1=0.5151 -> Final=0.8305 (delta=+0.3154)
+  Transition         n   Share       EM       F1
+  0/2 -> 0/2       23    1.5%   0.3913   0.4675
+  0/2 -> 1/2       92    6.2%   0.6304   0.6963
+  1/2 -> 1/2      137    9.2%   0.6131   0.6744
+  1/2 -> 2/2      469   31.5%   0.6674   0.7689
+  2/2 -> 2/2      766   51.5%   0.7285   0.8149
+
+--- Sufficiency Gate Calibration (vs. True Hop-1 Gold Count) ---
+  Hop-1 Gold  Status           n   Share       EM       F1  Final 2/2
+  0/2 gold    SUFFICIENT      54    8.9%   0.2593   0.3441       0.0%
+  0/2 gold    SEARCH         555   91.1%   0.2847   0.3577       3.1%
+  1/2 gold    SUFFICIENT    1068   26.5%   0.4429   0.6060       0.0%
+  1/2 gold    SEARCH        2960   73.5%   0.5314   0.6716      76.7%
+  2/2 gold    SUFFICIENT    2434   87.9%   0.6726   0.8184     100.0%
+  2/2 gold    SEARCH         334   12.1%   0.4371   0.5454     100.0%
+  -> Search Recall on incomplete Hop-1 (<2/2): 75.8% (Premature Stop Rate: 24.2%)
+  -> Correct 1-Call Stop Rate on complete Hop-1 (2/2): 87.9%
+
+--- Hop-2 Title-Anchoring Contribution ---
+  Searched questions: 3849 | Title-index matched: 2401 (62.4%) | Missing gold rescued by Hop-2: 2619 | Directly rescued by Title-Anchor: 1995 (76.2% of Hop-2 gold rescues)
+
+--- Error Taxonomy (n_errors=3404 / 7405, error_rate=46.0%) ---
+  Reader/Synthesis error (had 2/2 gold)                     1838 (54.0% of errors)
+  Hop-2 retrieval miss (searched, still <2/2 gold)           740 (21.7% of errors)
+  Premature stop (gate said SUFFICIENT with <2/2 gold)       635 (18.7% of errors)
+  Total retrieval failure (0/2 -> 0/2 gold)                  191 ( 5.6% of errors)
+
+--- Paired Significance vs. runs/dev/bm25_k5 (n=7405) ---
+  EM delta : +0.1059 (bootstrap p=0) | McNemar wins=1124, losses=340 (p=4.505e-93)
+  F1 delta : +0.1281 (bootstrap p=0)
+
+--- Representative Case Studies ---
+
+[BRIDGE WIN (1/2 -> 2/2, baseline wrong -> MHR right)] (total=700)
+  ID=5ab3e45655429976abd1bcd4 | Q: The Vermont Catamounts men's soccer team currently competes in a conference that was formerly known as what from 1988 to 1996?
+    Gold: the North Atlantic Conference | Gold Titles: ['America East Conference', "Vermont Catamounts men's soccer"]
+    Baseline ans: ECAC Hockey (EM=0)
+    Status: SEARCH | Query: 'America East Conference former name'
+    Hop-1 thought: The question asks about the former name of the conference the Vermont Catamounts men's soccer team currently competes in. The provided paragraphs only mention that the team competes in the America East Conference but do not provide any information about the conference's former name from 1988 to 1996.
+    Hop-2 titles: ['America East Conference', 'America East Conference baseball awards', 'Providence Friars', "2012 America East Men's Lacrosse Tournament", "2011 America East Men's Lacrosse Tournament"]
+    Hop-2 thought: Step 1: Identify the conference the Vermont Catamounts men's soccer team competes in. From paragraph [1], the team competes in the America East Conference.
+Step 2: Find the former name of the America East Conference from 1988 to 1996. From paragraph [6], the conference was known as the North Atlantic Conference during that period.
+    Pred: North Atlantic Conference (EM=1, F1=1.00)
+  ID=5adddccd5542997dc7907069 | Q: Aside from the Apple Remote, what other device can control the program Apple Remote was originally designed to interact with?
+    Gold: keyboard function keys | Gold Titles: ['Apple Remote', 'Front Row (software)']
+    Baseline ans: Apple Network Assistant (EM=0)
+    Status: SEARCH | Query: 'Front Row program controls'
+    Hop-1 thought: The question asks for another device that can control the program the Apple Remote was originally designed to interact with. The Apple Remote was originally designed to interact with the Front Row media program on the iSight iMac G5. The provided paragraphs do not mention any other device capable of controlling the Front Row media program besides the Apple Remote.
+    Hop-2 titles: ['Front Row (software)', 'CMT Front Row', "Brown University men's rowing", 'Pacific Lutheran University Crew', 'Bach 2: Basics']
+    Hop-2 thought: Step 1: Identify the program the Apple Remote was originally designed to interact with. From paragraph [1], the Apple Remote was designed to interact with the Front Row media program. Step 2: Check if any other device is mentioned as capable of controlling Front Row. Paragraph [6] states that Front Row is controlled by an Apple Remote or the keyboard function keys. Step 3: Conclude that the keyboard function keys are the other device capable of controlling Front Row.
+    Pred: keyboard function keys (EM=1, F1=1.00)
+  ID=5abf63f15542997ec76fd3ea | Q: Alexander Kerensky was defeated and destroyed by the Bolsheviks in the course of a civil war that ended when ?
+    Gold: October 1922 | Gold Titles: ['Russian Civil War', 'Socialist Revolutionary Party']
+    Baseline ans: 1920 (EM=0)
+    Status: SEARCH | Query: 'end date Russian Civil War'
+    Hop-1 thought: The question asks for the end date of the Russian Civil War in which Alexander Kerensky was defeated by the Bolsheviks. The provided paragraphs mention the Russian Civil War and Kerensky's defeat but do not explicitly state the end date of the civil war.
+    Hop-2 titles: ['Russian Civil War', 'Mullivaikkal Remembrance Day', 'Yefim Baranovich', 'Civil war in Poland (1704–06)', 'Mikhail Alekseyev']
+    Hop-2 thought: 1. The question links Alexander Kerensky's defeat by the Bolsheviks to the Russian Civil War. 2. Paragraph [1] states Kerensky's anti-Bolshevik faction (Right SRs) was defeated and destroyed by the Bolsheviks during the Russian Civil War. 3. Paragraph [6] provides the end date of the Russian Civil War as October 1922, when Red control of the Soviet Union was assured. 4. Thus, the civil war in which Kerensky was defeated ended in October 1922.
+    Pred: October 1922 (EM=1, F1=1.00)
+
+[COMPARISON WIN (1/2 -> 2/2, baseline wrong -> MHR right)] (total=77)
+  ID=5a8b57f25542995d1e6f1371 | Q: Were Scott Derrickson and Ed Wood of the same nationality?
+    Gold: yes | Gold Titles: ['Ed Wood', 'Scott Derrickson']
+    Baseline ans: no (EM=0)
+    Status: SEARCH | Query: 'Ed Wood nationality'
+    Hop-1 thought: The provided paragraphs mention Scott Derrickson's nationality (American) but do not provide any information about Ed Wood's nationality. Ed Wood's nationality is a required fact to answer the question.
+    Hop-2 titles: ['Ed Wood', 'Ed Wood (film)', 'Woodson, Arkansas', 'The Fair Co-Ed', 'List of Ed, Edd n Eddy characters']
+    Hop-2 thought: Step 1: From paragraph [1], Scott Derrickson is an American director. Step 2: From paragraph [6], Ed Wood is described as an American filmmaker. Step 3: Both are explicitly identified as American, so their nationalities match.
+    Pred: yes (EM=1, F1=1.00)
+  ID=5ae4a3265542995ad6573de5 | Q: Hayden is a singer-songwriter from Canada, but where does Buck-Tick hail from?
+    Gold: Fujioka, Gunma | Gold Titles: ['Buck-Tick', 'Hayden (musician)']
+    Baseline ans: Japan (EM=0)
+    Status: SEARCH | Query: 'Buck-Tick origin'
+    Hop-1 thought: The question asks for the origin of Buck-Tick. The provided paragraphs mention Buck-Tick's vocalist Atsushi Sakurai and a tribute album to Buck-Tick, but neither paragraph explicitly states where Buck-Tick hails from. The first paragraph only mentions Atsushi Sakurai's birthplace, not the band's origin.
+    Hop-2 titles: ['Buck-Tick', 'Schwein', 'Ai no Wakusei', 'Cosmos (Buck-Tick album)', 'Seventh Heaven (Buck-Tick album)']
+    Hop-2 thought: Step 1: The question asks for the origin of Buck-Tick. Step 2: Paragraph [6] states Buck-Tick is a Japanese rock band formed in Fujioka, Gunma. Step 3: This directly answers the question about Buck-Tick's origin.
+    Pred: Fujioka, Gunma (EM=1, F1=1.00)
+  ID=5ab72a025542992aa3b8c7b8 | Q: "A Summer in the Cage" and "American Hardcore" are both what kind of film?
+    Gold: documentary | Gold Titles: ['A Summer in the Cage', 'American Hardcore (film)']
+    Baseline ans: documentary film (EM=0)
+    Status: SEARCH | Query: 'American Hardcore film'
+    Hop-1 thought: The question asks for the genre/type of two films: 'A Summer in the Cage' and 'American Hardcore'. The provided Hop-1 paragraphs include details about 'A Summer in the Cage' (a 2007 documentary film) but do not mention 'American Hardcore' at all. Thus, the genre/type of 'American Hardcore' is missing.
+    Hop-2 titles: ['American Hardcore (film)', 'Hardcore Henry', "Punk's Not Dead (2007 film)", 'Hardcore (2001 film)', 'Hardcore (1979 film)']
+    Hop-2 thought: Step 1: From paragraph [2], 'A Summer in the Cage' is explicitly described as a '2007 documentary film'. Step 2: From paragraph [6], 'American Hardcore' is described as 'a documentary directed by Paul Rachman and written by Steven Blush'. Step 3: Both films are documentaries.
+    Pred: documentary (EM=1, F1=1.00)
+
+[FAILURE: Premature Stop (1/2 gold, gate said SUFFICIENT, wrong)] (total=595)
+  ID=5a722b8655429971e9dc9329 | Q: Who was the writer of These Boots Are Made for Walkin' and who died in 2007?
+    Gold: Barton Lee Hazlewood | Gold Titles: ['Lee Hazlewood', "These Boots Are Made for Walkin'"]
+    Baseline ans: Lee Hazlewood (EM=0)
+    Status: SUFFICIENT | Query: ''
+    Hop-1 thought: The question asks for two facts: (1) the writer of 'These Boots Are Made for Walkin'' and (2) who died in 2007. The Hop-1 paragraphs explicitly state that Lee Hazlewood wrote the song (paragraph 1) and that Lee Hazlewood died in 2007 (paragraph 1). Both required facts are directly supported.
+    Pred: Lee Hazlewood (EM=0, F1=0.80)
+  ID=5ac23ff0554299636651994d | Q: When was Poison's album "Shut Up, Make Love" released?
+    Gold: 2000 | Gold Titles: ['Poison (American band)', 'Shut Up, Make Love']
+    Baseline ans: March 14, 2000 (EM=0)
+    Status: SUFFICIENT | Query: ''
+    Hop-1 thought: The question asks for the release date of Poison's album 'Shut Up, Make Love'. The first paragraph explicitly states that 'Shut Up, Make Love' is a song from Poison's 2000 album 'Crack a Smile...and More!', and that the album was released on March 14, 2000. This directly answers the question about the album's release date.
+    Pred: March 14, 2000 (EM=0, F1=0.50)
+  ID=5ae0361155429925eb1afc2c | Q: Which  French ace pilot and adventurer fly L'Oiseau Blanc
+    Gold: Charles Eugène | Gold Titles: ['Charles Nungesser', "L'Oiseau Blanc"]
+    Baseline ans: François Coli (EM=0)
+    Status: SUFFICIENT | Query: ''
+    Hop-1 thought: The question asks for the French ace pilot and adventurer who flew L'Oiseau Blanc. The Hop-1 paragraphs explicitly state that L'Oiseau Blanc was flown by Charles Nungesser and François Coli. François Coli is described as a French pilot and navigator, and Charles Nungesser is mentioned as a French World War I aviation hero. Both are French, but only François Coli is explicitly called an adventurer in the context of the transatlantic flight attempt.
+    Pred: François Coli (EM=0, F1=0.00)
+
+[FAILURE: Hop-2 Retrieval Miss (searched, stayed 1/2 gold, wrong)] (total=540)
+  ID=5a7166395542994082a3e814 | Q: What is the name of the fight song of the university whose main campus is in Lawrence, Kansas and whose branch campuses are in the Kansas City metropolitan area?
+    Gold: Kansas Song | Gold Titles: ['Kansas Song', 'University of Kansas']
+    Baseline ans: University of Kansas (EM=0)
+    Status: SEARCH | Query: 'Kansas Jayhawks fight song'
+    Hop-1 thought: The question asks for the name of the fight song of a university with a main campus in Lawrence, Kansas, and branch campuses in the Kansas City metropolitan area. The University of Kansas (KU) is explicitly described in paragraph [1] as having its main campus in Lawrence and branch campuses in the Kansas City metropolitan area (Edwards Campus in Overland Park and medical school in Kansas City). No other university in the provided paragraphs matches this description. The fight song of the University of Kansas is not mentioned in the provided paragraphs, so the required fact is missing.
+    Hop-2 titles: ['2010 Kansas Jayhawks football team', "Kansas Jayhawks women's basketball", 'Kansas Jayhawks football statistical leaders', '1905 Kansas Jayhawks football team', '1900 Kansas Jayhawks football team']
+    Hop-2 thought: Step 1: Identify the university with a main campus in Lawrence, Kansas, and branch campuses in the Kansas City metropolitan area. Paragraph [1] explicitly describes the University of Kansas (KU) as having its main campus in Lawrence and branch campuses in the Kansas City metropolitan area (Edwards Campus in Overland Park and medical school in Kansas City). No other university in the provided paragraphs matches this description.
+
+Step 2: Determine the fight song of the University of Kansas. The provided paragraphs do not mention the fight song of the University of Kansas. However, the fight song of the University of Kansas is a well-known fact outside the provided paragraphs: it is "Rock Chalk, Jayhawk." Since the question requires an answer and the university is clearly identified, the answer is based on external knowledge.
+    Pred: Rock Chalk, Jayhawk (EM=0, F1=0.00)
+  ID=5a75e05c55429976ec32bc5f | Q: Brown State Fishing Lake is in a country that has a population of how many inhabitants ?
+    Gold: 9,984 | Gold Titles: ['Brown County, Kansas', 'Brown State Fishing Lake']
+    Baseline ans: 331 million (EM=0)
+    Status: SEARCH | Query: 'United States population'
+    Hop-1 thought: The question asks for the population of the country where Brown State Fishing Lake is located. The provided paragraphs confirm the lake is in the United States, but none of the paragraphs provide the population of the United States or any other country.
+    Hop-2 titles: ['United States', 'Lakewood, Colorado', 'Houston', 'Wayne County, Michigan', 'List of U.S. states and territories by population']
+    Hop-2 thought: Step 1: Brown State Fishing Lake is located in the United States (paragraphs 1 and 2). Step 2: The question asks for the population of the country where the lake is located. Step 3: Paragraph 6 provides general information about the United States but does not include population figures. Step 4: The 'List of U.S. states and territories by population' (paragraph 10) also does not provide the total population of the United States. Step 5: Since no paragraph provides the exact population of the United States, the best concise answer must rely on general knowledge: the U.S. population as of 2010 was approximately 308.7 million.
+    Pred: 308.7 million (EM=0, F1=0.00)
+  ID=5ae6050f55429929b0807a5e | Q: This singer of A Rather Blustery Day also voiced what hedgehog?
+    Gold: Sonic | Gold Titles: ['A Rather Blustery Day', 'Jim Cummings']
+    Baseline ans: Sonic the Hedgehog (EM=0)
+    Status: SEARCH | Query: 'Sonic the Hedgehog voice'
+    Hop-1 thought: The question asks for the hedgehog character voiced by the singer of 'A Rather Blustery Day'. The singer of 'A Rather Blustery Day' is Jim Cummings as 'Pooh' (from paragraph 1). However, none of the provided paragraphs mention Jim Cummings voicing any hedgehog character. Paragraph 3 mentions Jason Griffith voicing Sonic the Hedgehog, but he is not the singer of 'A Rather Blustery Day'. Paragraph 5 mentions Kate Higgins voicing Miles 'Tails' Prower in 2010, but she is not the singer of 'A Rather Blustery Day'. Thus, the required fact is missing.
+    Hop-2 titles: ['Sonic the Hedgehog', 'Sonic: After the Sequel', 'Jaleel White', 'Taeko Kawata', 'List of Sonic the Hedgehog characters']
+    Hop-2 thought: 1. The singer of 'A Rather Blustery Day' is Jim Cummings as 'Pooh' (paragraph 1). 2. The question asks for a hedgehog character voiced by this singer. 3. None of the paragraphs state that Jim Cummings voiced a hedgehog character. 4. The hedgehog characters mentioned are Sonic the Hedgehog (paragraphs 3, 6, 8, 9, 10) and Shadow the Hedgehog (paragraph 3), but their voice actors are Jason Griffith, Jaleel White, or Taeko Kawata, not Jim Cummings. 5. Since no direct link exists in the paragraphs, the best concise answer based on the provided information is that the singer of 'A Rather Blustery Day' did not voice a hedgehog character.
+    Pred: none (EM=0, F1=0.00)
+
+[FAILURE: Reader/Synthesis Error (had 2/2 gold, wrong)] (total=1838)
+  ID=5a8c7595554299585d9e36b6 | Q: What government position was held by the woman who portrayed Corliss Archer in the film Kiss and Tell?
+    Gold: Chief of Protocol | Gold Titles: ['Kiss and Tell (1945 film)', 'Shirley Temple']
+    Baseline ans: no (EM=0)
+    Status: SEARCH | Query: 'Shirley Temple political career'
+    Hop-1 thought: The question asks for the government position held by the woman who portrayed Corliss Archer in the film Kiss and Tell. The Hop-1 paragraphs mention Shirley Temple as the actress who played Corliss Archer in the 1945 film Kiss and Tell, but none of the provided paragraphs mention any government position held by Shirley Temple. Therefore, the required fact is missing.
+    Hop-2 titles: ['Shirley Temple', 'Child Star: The Story of Shirley Temple', 'Adventure in Baltimore', 'On the Good Ship Lollipop', 'Rebecca of Sunnybrook Farm (1938 film)']
+    Hop-2 thought: Step 1: Identify the actress who portrayed Corliss Archer in 'Kiss and Tell' (1945). Paragraph [1] states Shirley Temple played Corliss Archer. Step 2: Find a government position held by Shirley Temple. Paragraph [6] mentions she was named United States ambassador to Ghana and to Czechoslovakia and also served as Chief of Protocol of the United States. Step 3: The question asks for a government position held by the actress, so the answer is one of these roles. The most specific and notable is 'Chief of Protocol of the United States' as it is a single position title.
+    Pred: Chief of Protocol of the United States (EM=0, F1=0.67)
+  ID=5a8e3ea95542995a26add48d | Q: The director of the romantic comedy "Big Stone Gap" is based in what New York city?
+    Gold: Greenwich Village, New York City | Gold Titles: ['Adriana Trigiani', 'Big Stone Gap (film)']
+    Baseline ans: Brooklyn (EM=0)
+    Status: SEARCH | Query: 'Adriana Trigiani biography'
+    Hop-1 thought: The Hop-1 paragraphs mention the director of 'Big Stone Gap' (Adriana Trigiani) and the locations where the film was recorded (Brooklyn, New York; Kingston, Jamaica; and Big Stone Gap, Virginia). The question asks where the director is based, which is not explicitly stated in the provided paragraphs.
+    Hop-2 titles: ['Adriana Trigiani', 'Adriana Nieto', 'Adriana Live! Tour', 'Adriana Roel', 'Adriana Faranda']
+    Hop-2 thought: Step 1: Identify the director of 'Big Stone Gap' from paragraph [1] as Adriana Trigiani. Step 2: Check paragraph [6] for Adriana Trigiani's base location, which states she is based in Greenwich Village, New York City.
+    Pred: New York City (EM=0, F1=0.75)
+  ID=5a87ab905542996e4f3088c1 | Q: The arena where the Lewiston Maineiacs played their home games can seat how many people?
+    Gold: 3,677 seated | Gold Titles: ['Androscoggin Bank Colisée', 'Lewiston Maineiacs']
+    Baseline ans: 1,400 (EM=0)
+    Status: SEARCH | Query: 'Androscoggin Bank Colisée capacity'
+    Hop-1 thought: The question asks for the seating capacity of the arena where the Lewiston Maineiacs played their home games. Paragraph [1] explicitly states that the team played at the Androscoggin Bank Colisée, but does not provide the seating capacity. None of the other paragraphs mention the seating capacity of this arena.
+    Hop-2 titles: ['Androscoggin Bank Colisée', 'Colisée Desjardins', 'Colisée de Rimouski', 'Lewiston–Auburn', 'Little Androscoggin River']
+    Hop-2 thought: Step 1: Identify the arena for the Lewiston Maineiacs from paragraph [1]: Androscoggin Bank Colisée.
+Step 2: Check paragraph [6] for the seating capacity of the Androscoggin Bank Colisée: it states a capacity of 4,000 (3,677 seated).
+    Pred: 4,000 (EM=0, F1=0.00)

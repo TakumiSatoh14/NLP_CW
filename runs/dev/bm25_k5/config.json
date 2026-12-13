@@ -1,0 +1,33 @@
+{
+  "split": "dev",
+  "mode": "direct_bm25",
+  "backend": "batch",
+  "k1": 5,
+  "k2": 5,
+  "model": "mistral-small-latest",
+  "temperature": 0.0,
+  "max_tokens": 256,
+  "workers": 4,
+  "rps": 1.0,
+  "limit": null,
+  "tune_size": 40,
+  "run_name": "bm25_k5",
+  "corpus": "corpus.jsonl",
+  "index_dir": "bm25_index",
+  "retrieval_cache": null,
+  "no_title_anchor": false,
+  "dry_run": false,
+  "mock": null,
+  "summary": {
+    "n_questions": 7405,
+    "total_calls": 7405,
+    "avg_calls": 1.0,
+    "search_count": 0,
+    "search_rate": 0.0,
+    "sufficient_count": 0,
+    "prompt_tokens": 4809464,
+    "completion_tokens": 47920,
+    "avg_prompt_tokens": 649.5,
+    "avg_completion_tokens": 6.5
+  }
+}
