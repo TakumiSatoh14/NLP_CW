@@ -1,0 +1,263 @@
+\documentclass[11pt]{article}
+
+\usepackage[final]{acl}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\raggedbottom
+
+\title{Adaptive Evidence-Gated Multi-Hop Retrieval and Reasoning:\\A Tools--Skills--Harness Approach to Open-Domain HotpotQA}
+
+\author{
+  Mert Yerlikaya \quad Jooyoung Jung \quad Takumi Satoh \\
+  Department of Informatics, King's College London \\
+  Group 17 --- 6CCSANLP Natural Language Processing \\
+  \texttt{\{mert.yerlikaya, jooyoung.jung\}@kcl.ac.uk}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Multi-hop open-domain question answering (Open QA) requires linking evidence across multiple documents rather than retrieving a single passage. A diagnostic analysis of a standard single-hop BM25 Retrieval-Augmented Generation (RAG) baseline on a 509,315-paragraph pooled HotpotQA corpus reveals a sharp bottleneck: when both gold paragraphs are retrieved (41.4\% of development holdout questions), \texttt{mistral-small-latest} already achieves 80.9\% Exact Match (EM), virtually matching the 81.2\% Oracle upper bound. Yet 50.8\% of questions---and 53.0\% of bridge questions---retrieve only one gold paragraph, collapsing bridge EM to 39.6\%. Doubling single-hop depth ($k{=}5{\rightarrow}10$) adds only +2.35 EM while degrading accuracy on complete evidence via distractor interference. We propose \textbf{MHR-Harness}, an adaptive multi-hop reasoning RAG harness built in a modular Tools--Skills--Harness architecture combining: (1) a single-call \emph{Reason-and-Gate} skill stopping immediately when Hop-1 suffices, (2) \emph{Entity-Title-Anchored Hop-2 Retrieval} pairing exact Wikipedia title metadata lookup with deduplicated BM25 search, and (3) non-abstaining multi-hop Chain-of-Thought (CoT) synthesis. On our 2,000-question holdout, MHR-Harness lifts EM from 56.85\% to \textbf{70.15\%} (+13.30 EM, $p{=}2.0{\times}10^{-38}$) while Pareto-dominating unconditional 2-hop search (+1.45 EM, $p{=}0.042$, with 26\% fewer LLM calls and 23\% fewer tokens). Evaluated once in frozen form on the full 7,405-question HotpotQA Dev set, MHR-Harness achieves \textbf{54.03\% EM / 67.88\% F1}, outperforming BM25 by \textbf{+10.59 EM / +12.81 F1} ($p{=}4.5{\times}10^{-93}$).
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Open-domain Question Answering (Open QA) requires answering natural-language questions over large unstructured corpora without pre-specified supporting passages \citep{lewis2020rag}. Multi-hop benchmarks such as HotpotQA \citep{yang-etal-2018-hotpotqa} intensify this task by requiring evidence chaining across two Wikipedia articles: \emph{bridge} questions name an initial entity whose paragraph reveals a hidden bridge entity needed for the second hop, while \emph{comparison} questions require contrasting attributes of two distinct entities.
+
+A natural baseline is single-hop RAG using BM25 \citep{robertson2009bm25} and an LLM reader. To diagnose why single-hop RAG struggles on HotpotQA, we evaluate \texttt{mistral-small-latest} on a fixed 2,000-question training holdout over a 509,315-paragraph pooled HotpotQA corpus. While closed-book prompting reaches 34.90\% EM and BM25 ($k{=}5$) reaches 56.85\% EM, stratifying by retrieved gold coverage exposes the exact bottleneck:
+\begin{itemize}[leftmargin=*, itemsep=1pt, topsep=2pt]
+    \item With \textbf{2/2 gold paragraphs} (41.4\% of questions), BM25 ($k{=}5$) reaches \textbf{80.92\% EM}---within 0.23 points of Oracle (81.15\%).
+    \item With only \textbf{1/2 gold paragraphs} (50.8\% overall; \textbf{53.0\%} of bridge questions), bridge EM collapses from 80.22\% to \textbf{39.60\%} ($-40.6$ pts).
+    \item Doubling depth ($k{=}5{\rightarrow}10$) nearly doubles prompt tokens (651$\rightarrow$1,238), leaves 48.3\% of bridge questions at 1/2 gold, and \emph{drops} 2/2-gold EM from 80.92\% to 78.56\% via distractor interference \citep{liu-etal-2024-lost}.
+\end{itemize}
+
+This diagnosis motivates three research questions:
+\begin{enumerate}[label=\textbf{RQ\arabic*:}, leftmargin=*, itemsep=1pt, topsep=2pt]
+    \item Can reasoning-guided Hop-2 retrieval anchored by Wikipedia title metadata close the 1/2-gold bottleneck better than depth scaling ($k{=}10$) or single-hop CoT alone?
+    \item Does an adaptive sufficiency gate improve the accuracy--compute frontier over unconditional 2-hop search, and how calibrated is same-model self-verification?
+    \item How do improved Hop-2 retrieval and Stage-2 CoT synthesis interact to drive end-to-end gains?
+\end{enumerate}
+
+Extending the module's Weeks 9--10 RAG and reasoning harness framework, we propose \textbf{MHR-Harness}: a bounded 2-stage adaptive harness combining (i) a joint single-call \emph{Reason-and-Gate} skill in Mistral JSON mode, (ii) zero-API-cost \emph{Entity-Title-Anchored Hop-2 Retrieval} over corpus title metadata plus deduplicated BM25, and (iii) non-abstaining CoT synthesis. Controlled ablations on \texttt{train\_holdout} isolate every component, and a single frozen evaluation on full HotpotQA Dev ($N{=}7{,}405$) confirms strong generalisation (+10.59 EM, +12.81 F1).
+
+\section{Literature Review}
+\label{sec:lit}
+
+\paragraph{Open-Domain QA and RAG.}
+Open QA traditionally pairs a retriever with a reader. Sparse lexical retrieval via BM25 \citep{robertson2009bm25}---accelerated via eager sparse scoring in BM25S \citep{lu2024bm25s}---remains highly competitive for named-entity matching, while dense bi-encoders such as DPR \citep{karpukhin-etal-2020-dense} capture semantic paraphrases at higher indexing cost. \citet{lewis2020rag} formalised RAG by conditioning generative models on retrieved passages to ground factual claims, and \citet{hu2025beyond} highlighted the computational overhead and instability of naive prompt-based Open QA pipelines. Yet single-shot retrieval assumes all supporting passages overlap with the initial question, failing systematically on multi-hop bridge queries \citep{yang-etal-2018-hotpotqa}.
+
+\paragraph{Reasoning-Guided Multi-Hop Retrieval.}
+Chain-of-Thought (CoT) prompting \citep{wei2022cot} improves multi-step inference through explicit intermediate reasoning. Iterative retrieve-and-reason methods interleave search with reasoning: Self-Ask \citep{press-etal-2023-measuring} generates explicit follow-up sub-questions, ReAct \citep{yao2023react} alternates thoughts and search actions, and IRCoT \citep{trivedi-etal-2023-interleaving} uses generated CoT sentences as queries on HotpotQA. However, unconstrained iterative loops incur high token overhead and issue redundant searches even when Hop-1 already suffices.
+
+\paragraph{Adaptive Retrieval and Verification Harnesses.}
+Because irrelevant passages degrade LLM reading comprehension in longer contexts \citep{liu-etal-2024-lost}, adaptive retrieval methods decide \emph{when} to search. FLARE \citep{jiang-etal-2023-active} triggers retrieval from low token probabilities; Adaptive-RAG \citep{jeong-etal-2024-adaptive} trains a complexity router; and Self-RAG \citep{asai2024selfrag} fine-tunes reflection tokens for retrieval and support verification. Without fine-tuning, modular \emph{Tools--Skills--Harness} designs separate atomic tools from structured prompt skills and a deterministic control loop. Yet naive verification harnesses re-query with the unchanged question (missing bridge entities) and rely on uncalibrated same-model verification. MHR-Harness addresses both gaps with zero model training.
+
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Pooled HotpotQA Corpus and BM25 Index}
+Following the coursework protocol, we evaluate in the \emph{pooled HotpotQA retrieval corpus} setting. Using \texttt{build\_corpus.py}, we pool all context paragraphs (relevant and distractor) from \texttt{hotpotqa/hotpot\_qa} (\texttt{distractor} config: 899,667 train + 73,700 validation = 973,367 raw paragraphs) and deduplicate by exact \texttt{(title, text)}, yielding \textbf{509,315 unique paragraphs} across \textbf{507,494 unique Wikipedia titles}. Strictly document text, titles, and sentence lists enter the index; no questions, answers, or supporting-fact labels are included. We build a cached \texttt{bm25s} index \citep{lu2024bm25s} over \texttt{"\{title\}. \{text\}"} with English stopwords, Snowball stemming, and standard parameters ($k_1{=}1.2$, $b{=}0.75$).
+
+\subsection{Tools--Skills--Harness Architecture (MHR-Harness)}
+MHR-Harness comprises three modular layers using \texttt{mistral-small-latest} ($T{=}0.0$) and Mistral JSON mode:
+
+\paragraph{Layer 1: Tools.}
+(1) \texttt{BM25SearchTool} wraps \texttt{bm25s} with a thread lock (preventing stemmer race conditions), an \texttt{exclude\_ids} filter avoiding Hop-1 duplicates, and a pure-metadata \texttt{TitleLookupIndex} mapping lowercased punctuation-normalised Wikipedia titles (and stripped parenthetical base titles, e.g., \emph{Drake (musician)}) to corpus \texttt{doc\_id}s. (2) \texttt{MistralLLMTool} executes deterministic JSON-mode completions (\texttt{response\_format=\{type: json\_object\}}) with defensive JSON/regex parsing, exact token logging, resumable \texttt{cache.jsonl}, and both real-time and Mistral Batch API backends.
+
+\paragraph{Layer 2: Skills.}
+Four skills compose these tools:
+\begin{enumerate}[leftmargin=*, itemsep=1pt, topsep=2pt]
+    \item \textbf{Hop-1 Retrieval:} BM25 top-$k_1$ ($k_1{=}5$) retrieval for original question $q$, yielding $D_1$.
+    \item \textbf{Reason-and-Gate (Call 1):} Prompted with $(q, D_1)$, the model outputs JSON with \texttt{thought}, \texttt{status} $\in \{\texttt{SUFFICIENT}, \texttt{SEARCH}\}$, \texttt{target\_entity}, \texttt{search\_query}, and \texttt{answer}. To curb parametric overconfidence, the prompt requires judging sufficiency \emph{strictly} from $D_1$. If \texttt{SUFFICIENT}, it emits a concise answer (entity, date, number, phrase, or \texttt{yes}/\texttt{no}). If \texttt{SEARCH}, it extracts the key missing Wikipedia entity (\texttt{target\_entity}) and a 2--5 word BM25 \texttt{search\_query}.
+    \item \textbf{Entity-Title-Anchored Hop-2 Retrieval:} In pilot tuning, adding attribute words (e.g., \emph{``Sun Yat-sen death date''}) demoted canonical Wikipedia biographies whose intros list dates parenthetically (\emph{``1866--1925''}) without the word \emph{``death''}. We therefore first fetch up to two exact normalised title matches for \texttt{target\_entity} (falling back to parenthetical disambiguation when $\le 3$ matches exist), then fill remaining slots to $k_2{=}5$ via BM25 over \texttt{search\_query} excluding Hop-1 \texttt{doc\_id}s and duplicate titles. Merging gives $D_{1\cup 2}$ ($\le 10$ unique paragraphs).
+    \item \textbf{Non-Abstaining CoT Synthesis (Call 2):} Given $(q, D_{1\cup 2})$ and the Hop-1 \texttt{thought}, the model links facts across paragraphs in \texttt{thought} and emits a concise \texttt{answer}, explicitly prohibiting abstentions (\emph{``Not provided''}, \emph{``Unknown''}) so residual retrieval misses still fall back gracefully.
+\end{enumerate}
+
+\paragraph{Layer 3: Harness.}
+The control harness caps inference at \textbf{at most 2 LLM calls/question}:
+{\small
+\begin{align*}
+D_1 &\leftarrow \text{BM25}(q, k_1{=}5),\quad \text{Gate}(q, D_1) \\
+&\rightarrow \begin{cases}
+\text{Answer (1 call)} & \text{if \texttt{SUFFICIENT}},\\
+\text{Hop-2}(k_2{=}5) \rightarrow \text{CoT (2 calls)} & \text{if \texttt{SEARCH}}.
+\end{cases}
+\end{align*}}
+Guardrails re-route empty \texttt{SUFFICIENT} answers to \texttt{SEARCH} and fall back to \texttt{target\_entity} or $q$ if \texttt{search\_query} is empty.
+
+\subsection{Assumptions, Trade-offs, and Limitations}
+MHR-Harness reflects three explicit trade-offs: (1) \textbf{capping at 2 hops} bounds cost and directly targets 1/2-gold questions (50.8\% of holdout), but cannot recover both articles when Hop-1 finds 0/2 gold ($\sim$8\%) and requires two sequential hops; (2) \textbf{exact-title anchoring} adds zero API or dense-index cost but can mis-anchor under entity ambiguity (Section~\ref{sec:cases}); and (3) \textbf{same-model gating} avoids training an external router \citep{jeong-etal-2024-adaptive} but introduces self-verification calibration trade-offs quantified in Section~\ref{sec:diagnostics}.
+
+\section{Experiment}
+\label{sec:exp}
+
+\subsection{Setup, Data Splits, and Resource Budget}
+\label{sec:setup}
+
+We strictly separate development from final evaluation: (i) \texttt{train\_tune} ($N{=}40$, random training subset disjoint from holdout and Dev) verified JSON reliability and revealed attribute-word dilution and Call-2 abstention; (ii) \texttt{train\_holdout} ($N{=}2{,}000$, fixed seed 42 in \texttt{train\_holdout\_ids.json}; 1,614 bridge / 386 comparison; 404 easy / 1,243 medium / 353 hard) served for \emph{all} baselines, ablations, and method selection; and (iii) \textbf{Dev} ($N{=}7{,}405$; 5,918 bridge / 1,487 comparison; \textbf{100\% \texttt{level=hard}}) was evaluated \emph{once} after freezing MHR-Harness. (For transparency, \texttt{dev\_bm25\_top20.json} was created in Step 1 solely to verify BM25 indexing; no Dev labels informed any decision.)
+
+All systems use \texttt{mistral-small-latest} ($T{=}0.0$; \texttt{max\_tokens=64} direct, \texttt{256} JSON CoT/gate). We score answer EM and F1 with untouched \texttt{hotpot\_evaluate\_v1.py}, test significance via 5,000-resample paired bootstrap and continuity-corrected McNemar tests, and log \texttt{AllGold}, calls/question, and total tokens/question. Using the Mistral Batch API (50\% discount) in the KCL 6CCSANLP workspace, all ablations plus both 7,405-question Dev runs ($\approx$35M tokens) cost under USD~3.50 ($\approx$EUR~3.20), well inside the EUR~10 group budget.
+
+\subsection{Controlled Ablations on \texttt{train\_holdout}}
+\label{sec:ablations}
+
+Table~\ref{tab:holdout_ablations} and Figure~\ref{fig:ablation_pareto} compare all nine systems on \texttt{train\_holdout} ($N{=}2{,}000$):
+
+\begin{table*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+\textbf{Method (\texttt{train\_holdout}, $N{=}2{,}000$)} & \textbf{EM} & \textbf{F1} & \textbf{Bridge EM} & \textbf{Comp EM} & \textbf{AllGold} & \textbf{Calls/Q} & \textbf{Tok/Q} \\
+\midrule
+Closed-book (No Retrieval) & 34.90 & 41.60 & 27.63 & 65.28 & 0.0 & 1.00 & 105 \\
+BM25 ($k{=}5$) Direct RAG (Baseline) & 56.85 & 64.33 & 53.35 & 71.50 & 41.4 & 1.00 & 657 \\
+BM25 ($k{=}10$) Direct RAG (Fair Doc Budget) & 59.20 & 67.00 & 55.95 & 72.80 & 51.5 & 1.00 & 1,244 \\
+BM25 ($k{=}5$) + CoT Only (Reasoning Only) & 60.25 & 69.08 & 56.51 & 75.91 & 41.4 & 1.00 & 891 \\
+\midrule
+MHR-Harness w/o Title Anchor (Pure BM25 Hop-2) & 67.90 & 76.20 & 65.86 & 76.42 & 67.8 & 1.48 & 1,828 \\
+MHR-Harness Always-2-Hop (No Sufficiency Gate) & 68.70 & 76.95 & 66.54 & 77.72 & \textbf{76.6} & 2.00 & 2,394 \\
+MHR-Harness + Direct Reader$^\dagger$ (No Final CoT) & 68.85 & 76.74 & 67.53 & 74.35 & 71.3 & 1.00$^\dagger$ & 915$^\dagger$ \\
+\textbf{MHR-Harness (Full, Proposed)} & \textbf{70.15} & \textbf{78.05} & \textbf{68.15} & \textbf{78.50} & 71.3 & \textbf{1.49} & \textbf{1,838} \\
+\midrule
+Oracle (2 Gold Paragraphs, Upper Bound) & 81.15 & 88.91 & 81.54 & 79.53 & 100.0 & 1.00 & 334 \\
+\bottomrule
+\end{tabular}}
+\vspace{-4pt}
+\caption{Controlled baselines and ablations on fixed \texttt{train\_holdout} ($N{=}2{,}000$; \texttt{mistral-small-latest}, $T{=}0.0$, scores in \%). $^\dagger$Direct Reader reuses Full MHR-Harness's cached 2-hop retrieved paragraphs. Full MHR-Harness beats BM25 $k{=}5$ by $+13.30$ EM ($p{=}2.0{\times}10^{-38}$), w/o Title Anchor by $+2.25$ EM ($p{=}2.3{\times}10^{-4}$), and Always-2-Hop by $+1.45$ EM ($p{=}0.042$, using 26\% fewer calls and 23\% fewer tokens).}
+\label{tab:holdout_ablations}
+\vspace{-4pt}
+\end{table*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/fig1_ablation_pareto.pdf}
+    \vspace{-5pt}
+    \caption{(a) Controlled ablation progression on \texttt{train\_holdout} ($N{=}2{,}000$). (b) Inference budget vs.\ Exact Match Pareto frontier showing Adaptive MHR-Harness strictly Pareto-dominates unconditional Always-2-Hop.}
+    \label{fig:ablation_pareto}
+    \vspace{-4pt}
+\end{figure*}
+
+\paragraph{RQ1: Multi-Hop Retrieval vs.\ Depth Scaling and CoT.}
+Doubling single-hop depth ($k{=}5{\rightarrow}10$) adds only +2.35 EM (56.85\%$\rightarrow$59.20\%) while nearly doubling tokens, leaving 48.3\% of bridge questions at 1/2 gold. Single-hop CoT alone (\texttt{BM25 k=5 + CoT}) beats $k{=}10$ (60.25\% EM / 69.08\% F1, $p{=}1.7{\times}10^{-5}$) with 28\% fewer tokens, yet 78.7\% of its errors remain incomplete retrieval ($<$2/2 gold). Full \textbf{MHR-Harness} reaches \textbf{70.15\% EM / 78.05\% F1} (+13.30 EM, +13.72 F1; McNemar 342 wins vs.\ 76 losses, $p{=}2.0{\times}10^{-38}$), closing \textbf{55\% of the gap to Oracle} (bridge +14.80 EM; comparison 78.50\% vs.\ Oracle 79.53\%). Removing \emph{Entity-Title Anchoring} drops AllGold by $-3.5$ pts (71.3\%$\rightarrow$67.8\%) and EM by \textbf{$-2.25$ pts} (70.15\%$\rightarrow$67.90\%, $p{=}2.3{\times}10^{-4}$) at identical token budget.
+
+\paragraph{RQ2: Sufficiency Gate Pareto Dominance.}
+Removing the gate (\texttt{Always-2-Hop}) lifts raw \texttt{AllGold} to \textbf{76.6\%} (+5.3 pts), \textbf{yet significantly degrades end-to-end EM by $-1.45$ pts} (70.15\%$\rightarrow$68.70\%, bootstrap $p{=}0.037$, McNemar $p{=}0.042$) while costing +34\% more calls (2.00 vs.\ 1.49) and +30\% more tokens (2,394 vs.\ 1,838). On questions already having 2/2 gold in Hop-1, forcing five Hop-2 distractors lowers bridge 2/2 EM by $-3.61$ pts (78.34\%$\rightarrow$74.73\%) and \texttt{level=easy} EM by $-5.69$ pts (68.07\%$\rightarrow$62.38\%), adding 46 reader errors on complete evidence (335 vs.\ 289). More retrieval is therefore not monotonically better; adaptive gating improves both accuracy and efficiency (Figure~\ref{fig:ablation_pareto}b).
+
+\paragraph{RQ3: Retrieval vs.\ CoT Synergy.}
+Feeding MHR-Harness's cached 2-hop evidence into the non-CoT direct reader (\texttt{MHR + Direct Reader}) achieves 68.85\% EM / 76.74\% F1 (+12.00 EM over BM25 $k{=}5$), showing $\sim$90\% of total gain comes from Hop-2 retrieval. Stage-2 CoT adds a further \textbf{+1.30 EM / +1.31 F1} (F1 $p{=}0.036$), concentrated where multi-document synthesis is hardest: +4.03 EM on \texttt{1/2$\rightarrow$2/2} 10-paragraph contexts (75.80\%$\rightarrow$79.83\%) and +4.15 EM on comparisons (74.35\%$\rightarrow$78.50\%).
+
+\subsection{Final Frozen Evaluation on Official Dev ($N{=}7{,}405$)}
+\label{sec:dev}
+
+Table~\ref{tab:dev_final} and Figure~\ref{fig:dev_errors}a report the single frozen evaluation on full HotpotQA Dev ($N{=}7{,}405$, untouched \texttt{hotpot\_evaluate\_v1.py}). MHR-Harness achieves \textbf{54.03\% EM / 67.88\% F1}, outperforming BM25 $k{=}5$ by \textbf{+10.59 EM / +12.81 F1} (McNemar 1,124 wins vs.\ 340 losses, $p{=}4.5{\times}10^{-93}$) and raising \texttt{AllGold} by \textbf{+30.88 pts} (37.38\%$\rightarrow$68.26\%). Absolute Dev EM is $\sim$16 points below overall \texttt{train\_holdout} because HotpotQA Dev is \textbf{100\% \texttt{level=hard}}, whereas \texttt{train\_holdout} is 82.3\% easy/medium. Matching strictly on \texttt{train\_holdout} \texttt{level=hard} ($n{=}353$: BM25 44.76\% EM / 56.82\% F1 $\rightarrow$ MHR 53.26\% EM / 68.24\% F1) confirms \textbf{zero overfitting}, with the EM gain widening on unseen Dev (+10.59 vs.\ +8.50 pts).
+
+\begin{table}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccccc}
+\toprule
+\textbf{System (Dev, $N{=}7{,}405$)} & \textbf{EM} & \textbf{F1} & \textbf{Bridge} & \textbf{Comp} & \textbf{AllGold} \\
+\midrule
+BM25 ($k{=}5$) & 43.44 & 55.07 & 38.4 / 50.8 & 63.5 / 71.9 & 37.4 \\
+\textbf{MHR-Harness} & \textbf{54.03} & \textbf{67.88} & \textbf{50.3 / 65.5} & \textbf{68.7 / 77.5} & \textbf{68.3} \\
+\midrule
+$\Delta$ Gain & \textbf{+10.59} & \textbf{+12.81} & \textbf{+11.9 / +14.6} & \textbf{+5.3 / +5.6} & \textbf{+30.9} \\
+\bottomrule
+\end{tabular}}
+\vspace{-4pt}
+\caption{Final frozen Dev evaluation ($N{=}7{,}405$, official \texttt{hotpot\_evaluate\_v1.py}). Bridge/Comp show EM / F1 (\%). McNemar: 1,124 wins vs.\ 340 losses ($p{=}4.5{\times}10^{-93}$). Budget: 1.52 calls/q, 1,897 tok/q (vs.\ 1.00 calls/q, 656 tok/q).}
+\label{tab:dev_final}
+\vspace{-4pt}
+\end{table}
+
+\subsection{Diagnostics and Error Analysis on Full Dev}
+\label{sec:diagnostics}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig2_retrieval_and_gate.pdf}
+    \vspace{-5pt}
+    \caption{Full-Dev ($N{=}7{,}405$) diagnostics: (a) Evidence coverage shift from Hop-1 BM25 ($k{=}5$) to MHR-Harness across bridge and comparison questions. (b) Sufficiency gate calibration by ground-truth Hop-1 gold count.}
+    \label{fig:retrieval_gate}
+    \vspace{-3pt}
+\end{figure*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig3_dev_results_and_errors.pdf}
+    \vspace{-5pt}
+    \caption{(a) Final frozen Dev EM/F1 comparison by question type. (b) Error taxonomy of all 3,404 Dev EM errors.}
+    \label{fig:dev_errors}
+    \vspace{-4pt}
+\end{figure*}
+
+\paragraph{Retrieval Migration and Title-Anchoring.}
+On full Dev (Figure~\ref{fig:retrieval_gate}a), bridge \texttt{2/2 gold} nearly doubles from 33.8\% to \textbf{64.5\%} and comparison \texttt{2/2 gold} jumps from 51.5\% to \textbf{83.1\%}. Overall, \textbf{2,270 Dev questions} upgrade \texttt{1/2$\rightarrow$2/2}, achieving 62.69\% EM / 78.35\% F1 (matching native Hop-1 2/2 at 64.41\% EM / 78.55\% F1). Of 2,619 missing gold paragraphs rescued in Hop-2, \textbf{1,995 (76.2\%)} came directly from \texttt{TitleLookupIndex}.
+
+\paragraph{Sufficiency Gate Calibration and Error Taxonomy.}
+On complete Hop-1 evidence (2/2 gold, $n{=}2{,}768$; Figure~\ref{fig:retrieval_gate}b), the gate stops cleanly in 1 call \textbf{87.9\%} of the time (67.3\% EM / 81.8\% F1), whereas the 12.1\% that search drop to 43.7\% EM. On incomplete evidence, the gate searches on \textbf{73.5\%} of 1/2-gold questions (76.7\% of which recover the missing article) and \textbf{91.1\%} of 0/2 questions (75.8\% overall search recall; 24.2\% premature stops). Across all 3,404 Dev EM errors (Figure~\ref{fig:dev_errors}b): \textbf{54.0\%} ($n{=}1{,}838$) occur \emph{with 2/2 gold}---predominantly valid answers penalised by strict EM span boundaries (explaining Dev's +13.85 F1-over-EM gap); \textbf{21.7\%} ($n{=}740$) are Hop-2 misses from ambiguity or query drift; \textbf{18.7\%} ($n{=}635$) are premature stops; and \textbf{5.6\%} ($n{=}191$) are total retrieval misses (0/2$\rightarrow$0/2).
+
+\subsection{Qualitative Case Studies}
+\label{sec:cases}
+
+Table~\ref{tab:cases} highlights representative wins and failure modes from saved \texttt{cache.jsonl} traces. In Cases 1--2, MHR-Harness resolves missing bridge (\emph{Erwin Rommel}) and comparison (\emph{Gene Saks}) entities where BM25 $k{=}5$ failed. Case 3 shows \emph{entity disambiguation drift}: \emph{``Chicago's Catherine''} (an alternative rock band) is misread as actress \emph{Catherine Zeta-Jones}. Case 4 shows a \emph{premature stop} when Hop-1 mentions both \emph{Doom} and \emph{Quake}. Case 5 exemplifies the dominant Dev error class: MHR-Harness finds \emph{Shirley Temple} and answers \emph{``Chief of Protocol of the United States''} against gold \emph{``Chief of Protocol''} (F1 0.67, EM 0).
+
+\begin{table*}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{p{1.65cm}p{4.25cm}p{2.15cm}p{3.15cm}p{3.25cm}}
+\toprule
+\textbf{Category} & \textbf{Question (Abbreviated)} & \textbf{BM25 $k{=}5$} & \textbf{MHR Gate / Hop-2 Query} & \textbf{MHR Pred vs.\ Gold} \\
+\midrule
+Bridge Win (Holdout) & Norbert Holm was demoted for association with a military theorist known as what? & Erwin Rommel (EM 0, 1/2) & \texttt{SEARCH}: \emph{Erwin Rommel military theorist} $\rightarrow$ 2/2 & \textbf{Desert Fox} vs.\ \emph{the Desert Fox} (EM 1, F1 1.00) \\
+Comp Win (Holdout) & Billy Bob Thornton and Gene Saks are Americans with which occupation in common? & film director (EM 0, 1/2) & \texttt{SEARCH}: \emph{Gene Saks occupation} $\rightarrow$ 2/2 & \textbf{actor} vs.\ \emph{actor} (EM 1, F1 1.00) \\
+\midrule
+Hop-2 Drift (Holdout) & Which industry do Richard Hawley and Chicago's Catherine belong to? & Music (EM 0, 1/2) & \texttt{SEARCH}: \emph{Catherine Zeta-Jones career} $\rightarrow$ 1/2 & \textbf{entertainment} vs.\ \emph{rock band} (EM 0, wrong entity) \\
+Premature Stop & The weapon BFG is found in which game developed by id Software? & Doom (EM 1, 1/2) & \texttt{SUFFICIENT} (stopped early on Hop-1 mention) & \textbf{Quake} vs.\ \emph{Doom} (EM 0, overconfident gate) \\
+Span Penalty (Dev) & What government position was held by the actress playing Corliss Archer in \emph{Kiss and Tell}? & no (EM 0, 1/2) & \texttt{SEARCH}: \emph{Shirley Temple political career} $\rightarrow$ 2/2 & \textbf{Chief of Protocol of the United States} vs.\ \emph{Chief of Protocol} (EM 0, F1 0.67) \\
+\bottomrule
+\end{tabular}
+\vspace{-4pt}
+\caption{Qualitative case studies from saved \texttt{train\_holdout} and \texttt{dev} logs illustrating bridge/comparison wins and the three primary failure modes (entity disambiguation drift, premature gating, and strict EM span granularity).}
+\label{tab:cases}
+\vspace{-4pt}
+\end{table*}
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+Starting from an empirical diagnosis that single-hop BM25 traps over half of HotpotQA questions at 1/2 gold while \texttt{mistral-small-latest} already matches Oracle accuracy on 2/2 gold, we developed \textbf{MHR-Harness} within a modular Tools--Skills--Harness architecture. Controlled ablations on \texttt{train\_holdout} ($N{=}2{,}000$) established that: (1) reasoning-guided Hop-2 retrieval with zero-cost \emph{Entity-Title Anchoring} outperforms depth scaling ($k{=}10$) and CoT alone by $\approx$10--11 EM (+2.25 EM from title anchoring alone, $p{=}2.3{\times}10^{-4}$); (2) our single-call \emph{Sufficiency Gate} Pareto-dominates unconditional 2-hop retrieval (+1.45 EM, $p{=}0.042$, with 26\% fewer calls and 23\% fewer tokens) by preventing distractor drift; and (3) Hop-2 retrieval (+12.0 EM) and Stage-2 CoT synthesis (+1.3 EM overall; +4.0 EM on upgraded 10-paragraph contexts) act synergistically. Evaluated once in frozen form on full HotpotQA Dev ($N{=}7{,}405$), MHR-Harness achieved \textbf{54.03\% EM / 67.88\% F1} (+10.59 EM / +12.81 F1, $p{=}4.5{\times}10^{-93}$). Future work should add a conditional third hop for 0/2-gold bridge queries, hybrid dense/cross-encoder reranking for paraphrased entities, and probability-calibrated gating to curb remaining premature stops.
+
+\clearpage
+\bibliography{custom}
+
+\section*{Generative AI Usage Acknowledgement}
+In accordance with the Department of Informatics Model 2 Generative AI policy for 6CCSANLP, we disclose our use of generative AI tools (Claude and Google Antigravity) during this coursework:
+\begin{itemize}[leftmargin=*, itemsep=1pt, topsep=2pt]
+    \item \textbf{Literature Search \& Structuring:} Assisted in identifying relevant peer-reviewed literature on iterative and adaptive multi-hop RAG (IRCoT, Self-Ask, Adaptive-RAG, Self-RAG, Lost in the Middle, BM25S) and structuring the ACL 2026 LaTeX template.
+    \item \textbf{Code Refactoring \& Debugging:} Assisted with refactoring Python routines (thread-safe BM25 locking, defensive JSON parsing, Mistral Batch API support) and fixing minor bugs in evaluation and plotting scripts.
+    \item \textbf{Grammar \& Clarity:} Used for spelling, grammar, and conciseness proofreading of the report.
+\end{itemize}
+\noindent\textbf{Representative Prompts Used:}
+\begin{enumerate}[leftmargin=*, itemsep=1pt, topsep=2pt]
+    \item \emph{``Summarise key peer-reviewed literature on iterative and adaptive retrieval-augmented generation for multi-hop QA benchmarks such as HotpotQA.''}
+    \item \emph{``Refactor our multi-hop RAG pipeline to wrap BM25S retrieval with a thread lock, add defensive JSON parsing, and support the Mistral Batch API while preserving cache.jsonl resumability.''}
+    \item \emph{``Proofread our Methodology and Experiment sections for academic clarity, grammar, and adherence to ACL formatting guidelines.''}
+\end{enumerate}
+
+\end{document}
