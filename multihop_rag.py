@@ -42,7 +42,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from tqdm import tqdm
 
-from common import BM25Retriever, HOLDOUT_FILE, load_corpus, load_split
+from common import BM25Retriever, HOLDOUT_FILE, load_corpus, load_split, load_api_key
 from rag_baseline import SYSTEM_PROMPT as DIRECT_SYSTEM_PROMPT, build_prompt as build_direct_prompt, parse_answer as parse_direct_answer
 
 # ---------------------------------------------------------------------------
@@ -299,16 +299,7 @@ class MistralLLMTool:
                 from mistralai import Mistral          # SDK v1.x
             except ImportError:
                 from mistralai.client import Mistral   # SDK v2+/v3+
-            api_key = os.environ.get("MISTRAL_API_KEY")
-            if not api_key and os.path.exists(".env"):
-                for line in open(".env"):
-                    line = line.strip()
-                    if line.startswith("MISTRAL_API_KEY="):
-                        api_key = line.split("=", 1)[1].strip().strip('"').strip("'")
-                        break
-            if not api_key:
-                raise SystemExit("MISTRAL_API_KEY environment variable (or .env entry) is not set.")
-            self.client = Mistral(api_key=api_key)
+            self.client = Mistral(api_key=load_api_key())
 
     def complete_batch(self, items, tag="batch", poll_seconds=5):
         """Submit a list of {custom_id, system, user, json_mode, max_tokens} via Mistral Batch API.

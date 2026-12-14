@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from tqdm import tqdm
 
-from common import BM25Retriever, load_corpus, load_split
+from common import BM25Retriever, load_corpus, load_split, load_api_key
 
 SYSTEM_PROMPT = (
     "You answer questions using only the provided Wikipedia paragraphs. "
@@ -78,7 +78,7 @@ def make_llm(model, temperature, max_tokens, dry_run=False):
         from mistralai import Mistral          # SDK v1.x
     except ImportError:
         from mistralai.client import Mistral   # SDK v2+/v3+
-    client = Mistral(api_key=os.environ["MISTRAL_API_KEY"])
+    client = Mistral(api_key=load_api_key())
 
     def call(system, user):
         for attempt in range(12):

@@ -8,6 +8,21 @@ import Stemmer
 
 HOLDOUT_FILE = "train_holdout_ids.json"
 
+def load_api_key():
+    api_key = os.environ.get("MISTRAL_API_KEY")
+
+    if not api_key and os.path.exists(".env"):
+        with open(".env") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("MISTRAL_API_KEY="):
+                    api_key = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    break
+
+    if not api_key:
+        raise SystemExit("MISTRAL_API_KEY is not set.")
+
+    return api_key
 
 def load_corpus(path="corpus.jsonl"):
     return [json.loads(l) for l in open(path)]
