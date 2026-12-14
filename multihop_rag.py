@@ -268,7 +268,6 @@ class BM25SearchTool:
                 doc_id = int(raw_id)
                 if doc_id in exclude:
                     continue
-                # Skip duplicate titles.
                 title = self.corpus[doc_id]["title"]
                 if title in seen_titles:
                     continue
@@ -990,7 +989,6 @@ def main():
     with open(pred_path, "w") as f:
         json.dump(pred, f, indent=1, ensure_ascii=False)
 
-    # Summarise token usage and API calls.
     n = len(data)
     pt = sum(done[ex["id"]]["prompt_tokens"] for ex in data)
     ct = sum(done[ex["id"]]["completion_tokens"] for ex in data)

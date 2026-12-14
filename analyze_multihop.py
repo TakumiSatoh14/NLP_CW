@@ -1,8 +1,6 @@
 """
-Deep diagnostic, retrieval-migration, calibration, significance, and case-study
-analysis for Multi-Hop Reasoning RAG runs.
-
-Zero API calls: operates purely on saved cache.jsonl and pred.json files.
+Analyse retrieval performance, gate decisions, statistical
+significance and error cases using saved experiment results.
 
 Usage:
     # Single run diagnostics (migration, gate calibration, error taxonomy)
@@ -55,7 +53,7 @@ def paired_bootstrap_pvalue(scores_a, scores_b, n_boot=5000, seed=42):
 
 
 def mcnemar_pvalue(em_a, em_b):
-    """Exact/asymptotic McNemar test on binary EM outcomes (b = A right & B wrong, c = A wrong & B right)."""
+    """Continuity-corrected McNemar test for paired EM outcomes."""
     b = sum(1 for a, x in zip(em_a, em_b) if a == 1.0 and x == 0.0)
     c = sum(1 for a, x in zip(em_a, em_b) if a == 0.0 and x == 1.0)
     if b + c == 0:

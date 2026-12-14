@@ -1,6 +1,6 @@
 """
-Generate publication-grade ACL 2026 figures directly from saved run caches.
-Zero API calls; every plotted value is computed directly from runs/<split>/*/cache.jsonl.
+Generate figures for the report using saved experiment results.
+No LLM API calls are required.
 
 Usage:
     HF_HUB_OFFLINE=1 python generate_figures.py --out_dir figures
