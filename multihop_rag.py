@@ -241,7 +241,7 @@ class BM25SearchTool:
                     seen_titles.add(title)
                     if len(hits) >= max_hits:
                         return hits
-        # If no exact title hit, check parenthetical disambiguation (e.g. 'Drake' -> 'Drake (musician)')
+        # Try base title matches if no exact match is found.
         if not hits:
             cands = [i for i in self.base_title_index.get(key, []) if i not in exclude]
             if 1 <= len(cands) <= 3:
@@ -268,7 +268,7 @@ class BM25SearchTool:
                 doc_id = int(raw_id)
                 if doc_id in exclude:
                     continue
-                # Avoid wasting slots on duplicate-title paragraphs when alternatives exist
+                # Skip duplicate titles.
                 title = self.corpus[doc_id]["title"]
                 if title in seen_titles:
                     continue
@@ -396,7 +396,7 @@ class MistralLLMTool:
                 "completion_tokens": int(usage.get("completion_tokens", 0)),
             }
 
-        # Realtime fallback for any individual failed/missing request in the batch
+        # Retry missing batch responses individually.
         missing = [it for it in items if it["custom_id"] not in results]
         if missing:
             print(f"[batch:{tag}] falling back to realtime for {len(missing)} missing requests")
@@ -410,7 +410,7 @@ class MistralLLMTool:
         mt = max_tokens or self.max_tokens
         if self.dry_run:
             if json_mode and '"status"' in system:
-                # Deterministic dry-run: alternate SUFFICIENT / SEARCH
+                # Simulate both gate outcomes during dry runs.
                 is_search = (hash(user) % 2 == 0)
                 if is_search:
                     payload = {
@@ -999,7 +999,7 @@ def main():
     with open(pred_path, "w") as f:
         json.dump(pred, f, indent=1, ensure_ascii=False)
 
-    # Aggregate statistics for reproducibility & budget reporting
+    # Summarise token usage and API calls.
     n = len(data)
     pt = sum(done[ex["id"]]["prompt_tokens"] for ex in data)
     ct = sum(done[ex["id"]]["completion_tokens"] for ex in data)
