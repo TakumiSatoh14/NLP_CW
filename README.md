@@ -15,7 +15,7 @@ Built around the module's **Tools → Skills → Harness** architecture (Weeks 9
 
 ## 1. Environment Setup
 
-Requires **Python 3.10+** (tested with **Python 3.12.13** on macOS Apple Silicon).
+Python 3.12 is recommended. The original experiments were run on macOS Apple Silicon with Python 3.12.13.
 
 ### Option A: `uv` (recommended)
 ```bash
@@ -61,7 +61,7 @@ The BM25 index (`bm25s`, `k1=1.2, b=0.75`, English stopwords + Snowball stemmer 
 - **`dev` (N = 7,405, HotpotQA official validation split):** Kept strictly untouched during development and evaluated **once** after freezing the final method (`mhr_adaptive`). *(Note: `dev_bm25_top20.json` was generated in Step 1 solely to verify retrieval indexing; no dev answers or supporting-fact labels were used for any design or tuning decision.)*
 
 ### Step 3 — Baselines & Controlled Ablations on `train_holdout` (N = 2,000)
-All runs use `mistral-small-latest`, `temperature=0.0`, and resumable `cache.jsonl`. Use `--backend batch` (Mistral Batch API, 50% cheaper & higher throughput) or `--backend realtime --rps 1.0`.
+All runs use `mistral-small-latest`, `temperature=0.0`, and resumable `cache.jsonl`. The multi-hop runner supports both `--backend batch` and `--backend realtime`. The baseline runner uses realtime API calls.
 
 ```bash
 # Single-hop baselines (Step 2, rag_baseline.py)
