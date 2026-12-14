@@ -99,7 +99,7 @@ D_1 &\leftarrow \text{BM25}(q, k_1{=}5),\quad \text{Gate}(q, D_1) \\
 Guardrails re-route empty \texttt{SUFFICIENT} answers to \texttt{SEARCH} and fall back to \texttt{target\_entity} or $q$ if \texttt{search\_query} is empty.
 
 \subsection{Assumptions, Trade-offs, and Limitations}
-MHR-Harness reflects three explicit trade-offs: (1) \textbf{capping at 2 hops} bounds cost and directly targets 1/2-gold questions (50.8\% of holdout), but cannot recover both articles when Hop-1 finds 0/2 gold ($\sim$8\%) and requires two sequential hops; (2) \textbf{exact-title anchoring} adds zero API or dense-index cost but can mis-anchor under entity ambiguity (Section~\ref{sec:cases}); and (3) \textbf{same-model gating} avoids training an external router \citep{jeong-etal-2024-adaptive} but introduces self-verification calibration trade-offs quantified in Section~\ref{sec:diagnostics}.
+MHR-Harness reflects three explicit trade-offs: (1) \textbf{capping at 2 hops} bounds cost and directly targets 1/2-gold questions (50.8\% of holdout), but but struggles to recover both articles when Hop-1 finds 0/2 gold ($\sim$8\%) and requires two sequential hops; (2) \textbf{exact-title anchoring} adds zero API or dense-index cost but can mis-anchor under entity ambiguity (Section~\ref{sec:cases}); and (3) \textbf{same-model gating} avoids training an external router \citep{jeong-etal-2024-adaptive} but introduces self-verification calibration trade-offs quantified in Section~\ref{sec:diagnostics}.
 
 \section{Experiment}
 \label{sec:exp}

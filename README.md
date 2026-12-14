@@ -39,6 +39,16 @@ export MISTRAL_API_KEY="your_mistral_api_key"
 ```
 
 ---
+### Running Tests
+
+Run the unit tests from the repository root:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The tests cover answer parsing, JSON response handling, title normalisation and sufficiency gate outputs. No API key is required.
+
 
 ## 2. Reproducing All Experiments Step by Step
 
@@ -155,7 +165,8 @@ Verified with untouched `hotpot_evaluate_v1.py`:
 | File / Directory | Description |
 |---|---|
 | `build_corpus.py` | Constructs the deduplicated pooled HotpotQA retrieval corpus (`509,315` paragraphs) |
-| `common.py` | Shared split loader (`train_holdout`, `dev`) and cached `BM25Retriever` |
+| `common.py` | Shared data loading, BM25 retrieval and API key configuration |
+`BM25Retriever` |
 | `bm25_retrieve.py` | BM25 retrieval evaluation (`Recall@k`, `AllGold@k`) over the pooled corpus |
 | `rag_baseline.py` | Single-hop baseline runner (`closed_book`, `rag`, `oracle`) |
 | `multihop_rag.py` | **`MHR-Harness`** implementation (Tools/Skills/Harness, realtime & Mistral Batch API, all ablation modes) |
@@ -167,3 +178,5 @@ Verified with untouched `hotpot_evaluate_v1.py`:
 | `results/` | Saved evaluation logs and diagnostic outputs matching all reported tables |
 | `runs/` | Saved `pred.json`, `config.json`, and `cache.jsonl` for every holdout and Dev run |
 | `figures/` | Publication-ready PDF & PNG plots for the ACL 2026 report |
+| `tests/` | Unit tests for answer parsing, title matching and gate logic |
+| `requirements.txt` | Pinned Python dependencies |
