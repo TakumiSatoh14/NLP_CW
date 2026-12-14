@@ -163,7 +163,9 @@ Feeding MHR-Harness's cached 2-hop evidence into the non-CoT direct reader (\tex
 \subsection{Final Frozen Evaluation on Official Dev ($N{=}7{,}405$)}
 \label{sec:dev}
 
-Table~\ref{tab:dev_final} and Figure~\ref{fig:dev_errors}a report the single frozen evaluation on full HotpotQA Dev ($N{=}7{,}405$, untouched \texttt{hotpot\_evaluate\_v1.py}). MHR-Harness achieves \textbf{54.03\% EM / 67.88\% F1}, outperforming BM25 $k{=}5$ by \textbf{+10.59 EM / +12.81 F1} (McNemar 1,124 wins vs.\ 340 losses, $p{=}4.5{\times}10^{-93}$) and raising \texttt{AllGold} by \textbf{+30.88 pts} (37.38\%$\rightarrow$68.26\%). Absolute Dev EM is $\sim$16 points below overall \texttt{train\_holdout} because HotpotQA Dev is \textbf{100\% \texttt{level=hard}}, whereas \texttt{train\_holdout} is 82.3\% easy/medium. Matching strictly on \texttt{train\_holdout} \texttt{level=hard} ($n{=}353$: BM25 44.76\% EM / 56.82\% F1 $\rightarrow$ MHR 53.26\% EM / 68.24\% F1) confirms \textbf{zero overfitting}, with the EM gain widening on unseen Dev (+10.59 vs.\ +8.50 pts).
+Table~\ref{tab:dev_final} and Figure~\ref{fig:dev_errors}a report the single frozen evaluation on full HotpotQA Dev ($N{=}7{,}405$, untouched \texttt{hotpot\_evaluate\_v1.py}). MHR-Harness achieves \textbf{54.03\% EM / 67.88\% F1}, outperforming BM25 $k{=}5$ by \textbf{+10.59 EM / +12.81 F1} (McNemar 1,124 wins vs.\ 340 losses, $p{=}4.5{\times}10^{-93}$) and raising \texttt{AllGold} by \textbf{+30.88 pts} (37.38\%$\rightarrow$68.26\%). Absolute Dev EM is $\sim$16 points below overall \texttt{train\_holdout} because HotpotQA Dev is \textbf{100\% \texttt{level=hard}}, whereas \texttt{train\_holdout} is 82.3\% easy/medium. Matching strictly on \texttt{train\_holdout} \texttt{level=hard} ($n{=}353$: BM25 44.76\% EM / 56.82\% F1 $\rightarrow$ MHR 53.26\% EM / 68.24\% F1) provides evidence of generalisation to unseen Dev
+questions, with the EM gain widening on unseen Dev
+(+10.59 vs.\ +8.50 pts).
 
 \begin{table}[t]
 \centering
