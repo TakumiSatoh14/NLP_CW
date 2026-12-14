@@ -35,7 +35,7 @@ def build_index(corpus):
     stemmer = Stemmer.Stemmer("english")
     texts = [f"{d['title']}. {d['text']}" for d in corpus]
     tokens = bm25s.tokenize(texts, stopwords="en", stemmer=stemmer, show_progress=True)
-    retriever = bm25s.BM25(k1=1.2, b=0.75)   # standard defaults; tune on a dev subset if you like
+    retriever = bm25s.BM25(k1=1.2, b=0.75)
     retriever.index(tokens, show_progress=True)
     return retriever, stemmer
 
