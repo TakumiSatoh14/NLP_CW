@@ -11,6 +11,15 @@ Built around the module's **Tools → Skills → Harness** architecture (Weeks 9
 3. **Entity-Title-Anchored Hop-2 Retrieval (`hop2_retrieval_merge_skill`):** Combines exact normalized Wikipedia title anchoring (using corpus title metadata only; no labels) with BM25 search over `search_query` while excluding Hop-1 `doc_id`s, retrieving $k_2=5$ genuinely new paragraphs.
 4. **Reasoning-Grounded Synthesis (`cot_synthesis_skill`, Call 2, Mistral JSON mode):** Explicit multi-hop Chain-of-Thought linking Hop-1 + Hop-2 paragraphs to produce a concise HotpotQA answer without abstention.
 
+### Relation to the Module Lab Sheets
+
+Our implementation starts from the patterns introduced in the module labs and extends them:
+
+- **Week 7 (Prompting with Mistral):** the basic `Mistral` client + `client.chat.complete(model="mistral-small-latest", messages=[...])` call pattern, which we extend with system prompts, `temperature=0.0`, retry/back-off on rate limits, `cache.jsonl` resumability, and optional Mistral Batch API support.
+- **Weeks 9–10 (RAG / Reasoning with RAG):** the retrieve → concatenate context → generate pipeline. The labs use `mistral-embed` + FAISS over a toy 4-document knowledge base; we instead use sparse BM25 (`bm25s`) over the full 509,315-paragraph pooled HotpotQA corpus, and add our own Reason-and-Gate sufficiency check, Entity-Title-Anchored Hop-2 retrieval, and CoT synthesis on top.
+
+The code itself is written as standalone, command-line scripts (`common.py`, `rag_baseline.py`, `multihop_rag.py`) rather than copied from the lab notebooks.
+
 ---
 
 ## 1. Environment Setup
