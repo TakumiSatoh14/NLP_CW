@@ -101,6 +101,8 @@ python multihop_rag.py --split dev --mode adaptive --k1 5 --k2 5 --backend batch
 
 ### Step 5 — Scoring, analysis and figures
 
+All saved runs are included in `runs/`, so this step can be run **without an API key** to check the reported numbers (Steps 3–4 are only needed to regenerate the runs).
+
 ```bash
 # Create gold_dev.json and per-type scores
 python evaluate.py --pred runs/dev/mhr_adaptive/pred.json --split dev
@@ -108,6 +110,9 @@ python evaluate.py --pred runs/dev/mhr_adaptive/pred.json --split dev
 # Official HotpotQA script (unmodified)
 python hotpot_evaluate_v1.py runs/dev/mhr_adaptive/pred.json gold_dev.json
 python hotpot_evaluate_v1.py runs/dev/bm25_k5/pred.json gold_dev.json
+
+# Accuracy by number of gold paragraphs retrieved (0/2, 1/2, 2/2)
+python analyze_by_retrieval.py --run runs/train_holdout/bm25_k5 --split train_holdout
 
 # Error analysis, significance tests and case studies
 python analyze_multihop.py --run runs/dev/mhr_adaptive --baseline runs/dev/bm25_k5 --split dev --cases 3
