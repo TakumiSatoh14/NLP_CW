@@ -1,12 +1,26 @@
 """
-Analyse retrieval performance, gate decisions, statistical
-significance and error cases using saved experiment results.
+Analyse a finished run of multihop_rag.py from its saved cache.jsonl.
+No API calls are made.
+
+It prints:
+  1. EM/F1 overall, per question type and per level, with calls and tokens
+  2. How many gold paragraphs were found after hop 1 and after hop 2
+  3. How good the "enough to answer?" gate was (did it stop or search
+     at the right time?)
+  4. How often the title lookup found a missing gold paragraph
+  5. Types of errors (wrong answer despite both gold paragraphs, stopped
+     too early, hop-2 search missed, nothing found)
+  6. With --baseline: significance tests against the baseline
+  7. Example questions for the case studies
+
+The gold labels are only used here, for analysis after the run. The QA
+system itself never sees them.
 
 Usage:
-    # Single run diagnostics (migration, gate calibration, error taxonomy)
+    # One run on its own
     python analyze_multihop.py --run runs/train_holdout/mhr_adaptive --split train_holdout
 
-    # Compare against baseline (paired bootstrap significance + win/loss cases)
+    # Compared with a baseline run
     python analyze_multihop.py --run runs/train_holdout/mhr_adaptive \
         --baseline runs/train_holdout/bm25_k5 --split train_holdout --cases 3
 """
@@ -22,6 +36,7 @@ from hotpot_evaluate_v1 import exact_match_score, f1_score
 
 
 def load_cache(run_dir):
+    """Load a run's cache.jsonl as {question id: record}."""
     cache = {}
     path = os.path.join(run_dir, "cache.jsonl")
     with open(path) as f:
@@ -35,7 +50,13 @@ def load_cache(run_dir):
 
 
 def paired_bootstrap_pvalue(scores_a, scores_b, n_boot=5000, seed=42):
-    """Two-sided paired bootstrap test for mean(A) - mean(B) != 0."""
+    """
+    Paired bootstrap test: is the average score of A different from B?
+
+    We resample the per-question differences many times and check how often
+    the average difference falls on either side of zero. Returns the observed
+    difference and a two-sided p-value.
+    """
     n = len(scores_a)
     diffs = [a - b for a, b in zip(scores_a, scores_b)]
     obs = sum(diffs) / n
@@ -53,12 +74,17 @@ def paired_bootstrap_pvalue(scores_a, scores_b, n_boot=5000, seed=42):
 
 
 def mcnemar_pvalue(em_a, em_b):
-    """Continuity-corrected McNemar test for paired EM outcomes."""
+    """
+    McNemar test on EM (with continuity correction).
+
+    b = questions A gets right and B gets wrong, c = the opposite.
+    Returns (b, c, p-value).
+    """
     b = sum(1 for a, x in zip(em_a, em_b) if a == 1.0 and x == 0.0)
     c = sum(1 for a, x in zip(em_a, em_b) if a == 0.0 and x == 1.0)
     if b + c == 0:
         return b, c, 1.0
-    # Continuity-corrected chi-square (df=1) -> erfc
+    # Chi-square with 1 degree of freedom; erfc turns it into a p-value
     chi2 = (abs(b - c) - 1.0) ** 2 / (b + c)
     p = math.erfc(math.sqrt(chi2 / 2.0))
     return b, c, p
@@ -77,6 +103,7 @@ def main():
     cache = load_cache(args.run)
     base_cache = load_cache(args.baseline) if args.baseline else None
 
+    # One row per question, with the scores and what was retrieved
     rows = []
     for ex in data:
         qid = ex["id"]
@@ -91,6 +118,7 @@ def main():
         em = float(exact_match_score(r["answer"], ex["answer"]))
         f1 = f1_score(r["answer"], ex["answer"])[0]
 
+        # Baseline results for the same question, if a baseline was given
         b_em, b_f1, b_ans, b_hits = None, None, None, None
         if base_cache and qid in base_cache:
             br = base_cache[qid]
@@ -131,8 +159,9 @@ def main():
     n = len(rows)
     print(f"=== Run Analysis: {args.run} (split={args.split}, n={n}) ===\n")
 
-    # 1. Overall, by type, by level, and inference budget
+    # 1. Scores overall, per type and per level, plus API calls and tokens
     def agg(sub):
+        """Return (n, EM, F1, share with both gold, calls per question, tokens per question)."""
         if not sub:
             return (0, 0.0, 0.0, 0.0, 0.0, 0.0)
         m = len(sub)
@@ -157,7 +186,7 @@ def main():
         m, em, f1, ag, calls, tok = agg(sub)
         print(f"{label:<18}{m:>6}{em:>9.4f}{f1:>9.4f}{ag:>10.4f}{calls:>9.2f}{tok:>9.0f}")
 
-    # 2. Retrieval-bucket migration (Hop-1 -> Final)
+    # 2. Number of gold paragraphs found after hop 1 vs. after hop 2
     print("\n--- Retrieval-Bucket Migration (Hop-1 -> Final Evidence) ---")
     for t_label, sub in [
         ("ALL", rows),
@@ -178,7 +207,8 @@ def main():
                 f"{sum(i['f1'] for i in items)/len(items):>9.4f}"
             )
 
-    # 3. Self-verification gate calibration (when SUFFICIENT / SEARCH present)
+    # 3. Gate check: compare the gate's decision with how many gold paragraphs
+    #    hop 1 really found (only for runs that use the gate)
     statuses = Counter(x["status"] for x in rows)
     if "SUFFICIENT" in statuses or "SEARCH" in statuses:
         print("\n--- Sufficiency Gate Calibration (vs. True Hop-1 Gold Count) ---")
@@ -207,7 +237,7 @@ def main():
             eff_stop = sum(1 for x in complete if x["status"] == "SUFFICIENT") / len(complete)
             print(f"  -> Correct 1-Call Stop Rate on complete Hop-1 (2/2): {eff_stop:.1%}")
 
-    # 3b. Title-Anchoring contribution (when title_matched_titles present)
+    # 3b. How often the title lookup found a gold paragraph that hop 1 missed
     searched_rows = [x for x in rows if x["status"] == "SEARCH"]
     if searched_rows and any(x["title_matched_titles"] for x in searched_rows):
         tm_any = sum(1 for x in searched_rows if x["title_matched_titles"])
@@ -226,7 +256,7 @@ def main():
             f"({tm_new_gold/max(1, all_new_gold):.1%} of Hop-2 gold rescues)"
         )
 
-    # 4. Error taxonomy (among EM == 0 errors)
+    # 4. Sort the wrong answers (EM = 0) into error types
     errors = [x for x in rows if x["em"] == 0.0]
     print(f"\n--- Error Taxonomy (n_errors={len(errors)} / {n}, error_rate={len(errors)/n:.1%}) ---")
     err_cats = Counter()
@@ -242,7 +272,7 @@ def main():
     for cat, cnt in err_cats.most_common():
         print(f"  {cat:<56} {cnt:>5} ({cnt/len(errors):>5.1%} of errors)")
 
-    # 5. Paired statistical comparison against baseline
+    # 5. Significance tests against the baseline (same questions)
     if base_cache:
         paired = [x for x in rows if x["base_em"] is not None]
         if paired:
@@ -257,7 +287,7 @@ def main():
             print(f"  EM delta : {d_em:+.4f} (bootstrap p={p_em:.4g}) | McNemar wins={wins}, losses={losses} (p={p_mcn:.4g})")
             print(f"  F1 delta : {d_f1:+.4f} (bootstrap p={p_f1:.4g})")
 
-    # 6. Qualitative Case Studies
+    # 6. Print a few example questions for each category
     if args.cases > 0:
         print("\n--- Representative Case Studies ---")
         categories = [
@@ -289,6 +319,7 @@ def main():
                     print(f"    Hop-2 thought: {ex['hop2_thought']}")
                 print(f"    Pred: {ex['answer']} (EM={ex['em']:.0f}, F1={ex['f1']:.2f})")
 
+    # Optionally save the main numbers as JSON
     if args.out_json:
         summary = {
             "run": args.run,
