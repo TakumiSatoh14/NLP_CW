@@ -1,18 +1,27 @@
 """
-Baseline RAG: BM25 top-k over the pooled corpus -> Mistral reads -> short answer.
+Single-hop baselines: search once with BM25, give the top-k paragraphs to
+Mistral, and ask for a short answer.
 
+There are three modes:
+  - rag:         BM25 top-k paragraphs (the main baseline)
+  - closed_book: no paragraphs, so the model answers from its own knowledge
+  - oracle:      the two gold paragraphs (an upper bound, train_holdout only)
+
+Usage:
     export MISTRAL_API_KEY=...
-    # development (default split): fixed held-out subset of TRAIN
-    python rag_baseline.py --split train_holdout --k 5 --run_name bm25_k5
-    # quick cheap smoke test first
-    python rag_baseline.py --split train_holdout --k 5 --limit 20 --run_name smoke
-    # final, once, after the method is frozen
-    python rag_baseline.py --split dev --k 5 --run_name bm25_k5
 
-Outputs (in runs/<split>/<run_name>/):
-    pred.json      official HotpotQA format {"answer": {id: ans}, "sp": {id: []}}
-    cache.jsonl    one line per question (resumable; reruns skip finished ids)
-    config.json    every setting used (for the report / reproducibility)
+    # BM25 baseline on the 2,000 training holdout questions
+    python rag_baseline.py --split train_holdout --k 5 --run_name bm25_k5
+
+    # Quick test on 20 questions before a full run
+    python rag_baseline.py --split train_holdout --k 5 --limit 20 --run_name smoke
+
+Each run writes to runs/<split>/<run_name>/:
+    pred.json    predictions in the official HotpotQA format
+                 {"answer": {id: answer}, "sp": {id: []}}
+    cache.jsonl  one line per answered question. If a run stops, running it
+                 again skips the questions that are already done.
+    config.json  all settings used for the run
 """
 import argparse
 import json
@@ -34,7 +43,8 @@ SYSTEM_PROMPT = (
     "Reply in the format:\nAnswer: <answer>"
 )
 
-# closed-book: same answer-format instructions, no paragraphs (measures parametric knowledge)
+# Closed-book: same answer format, but no paragraphs. This shows how much the
+# model already knows without retrieval.
 CLOSED_BOOK_PROMPT = (
     "Answer the question from your own knowledge. "
     "Give the shortest possible answer: an entity, date, number or short phrase, "
@@ -44,8 +54,12 @@ CLOSED_BOOK_PROMPT = (
 
 
 def gold_paragraphs(ex):
-    """Oracle evidence: the gold paragraphs from the example's own context.
-    Uses supporting-fact titles -> ONLY allowed on train_holdout (analysis upper bound)."""
+    """
+    Return the two gold paragraphs for a question (oracle mode).
+
+    This uses the supporting-fact labels, so it is only used on train_holdout
+    to get an upper bound. It is blocked on dev.
+    """
     gold = set(ex["supporting_facts"]["title"])
     ctx = ex["context"]
     return [{"title": t, "text": "".join(s)}
@@ -53,14 +67,18 @@ def gold_paragraphs(ex):
 
 
 def format_context(docs):
-    return "\n\n".join(f"[{i+1}] {d['title']}\n{d['text'].strip()}" for i, d in enumerate(docs))
+    """Number the paragraphs and join them into one block of text."""
+    return "\n\n".join(f"[{i+1}] {d['title']}\n{d['text'].strip()}"
+                       for i, d in enumerate(docs))
 
 
 def build_prompt(question, docs):
+    """Put the paragraphs and the question together into the user message."""
     return f"Paragraphs:\n{format_context(docs)}\n\nQuestion: {question}"
 
 
 def parse_answer(text):
+    """Take the text after "Answer:" and clean up quotes and full stops."""
     m = re.search(r"Answer:\s*(.+)", text, flags=re.I | re.S)
     ans = (m.group(1) if m else text).strip().split("\n")[0]
     return ans.strip().strip('."\'').strip()
@@ -68,7 +86,13 @@ def parse_answer(text):
 
 # ---------------------------------------------------------------- LLM client
 def make_llm(model, temperature, max_tokens, dry_run=False):
-    if dry_run:  # no API calls: answers with the top paragraph's title (pipeline test only)
+    """
+    Return a function call(system, user) that sends one request to Mistral.
+
+    Failed requests (for example rate limits) are retried with a growing wait.
+    With dry_run=True, no API calls are made, which is useful for testing.
+    """
+    if dry_run:  # no API calls: just answer with the first paragraph's title
         def call(system, user):
             title = user.split("\n")[1] if "\n" in user else ""
             return {"text": f"Answer: {title}", "prompt_tokens": 0, "completion_tokens": 0}
@@ -91,7 +115,7 @@ def make_llm(model, temperature, max_tokens, dry_run=False):
                 return {"text": r.choices[0].message.content,
                         "prompt_tokens": r.usage.prompt_tokens,
                         "completion_tokens": r.usage.completion_tokens}
-            except Exception as e:  # rate limits / transient errors -> back off
+            except Exception as e:  # rate limit or temporary error: wait and retry
                 wait = min(60, 2 ** attempt) + random.random()
                 is_429 = "429" in str(e)
                 if not is_429 or attempt >= 2:
@@ -103,7 +127,7 @@ def make_llm(model, temperature, max_tokens, dry_run=False):
 
 
 class RateLimiter:
-    """Global (all threads) cap on requests per second."""
+    """Limit the number of requests per second, shared by all threads."""
     def __init__(self, rps):
         self.interval, self.next_t, self.lock = 1.0 / rps, 0.0, threading.Lock()
 
@@ -159,7 +183,7 @@ def main():
     else:
         ids = [None] * len(data)
 
-    # resume: skip questions already answered in a previous (interrupted) run
+    # If an earlier run was stopped, skip the questions it already answered
     cache_path = os.path.join(out_dir, "cache.jsonl")
     done = {}
     if os.path.exists(cache_path):
@@ -187,7 +211,8 @@ def main():
             out = llm(SYSTEM_PROMPT, build_prompt(ex["question"], docs))
         rec = {"id": ex["id"], "answer": parse_answer(out["text"]), "raw": out["text"],
                "retrieved": [d["title"] for d in docs],
-               "prompt_tokens": out["prompt_tokens"], "completion_tokens": out["completion_tokens"]}
+               "prompt_tokens": out["prompt_tokens"],
+               "completion_tokens": out["completion_tokens"]}
         with lock, open(cache_path, "a") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         return rec
@@ -199,7 +224,7 @@ def main():
             done[r["id"]] = r
 
     pred = {"answer": {ex["id"]: done[ex["id"]]["answer"] for ex in data},
-            "sp": {ex["id"]: [] for ex in data}}   # no supporting-fact prediction (optional)
+            "sp": {ex["id"]: [] for ex in data}}  # we do not predict supporting facts
     json.dump(pred, open(os.path.join(out_dir, "pred.json"), "w"), indent=1, ensure_ascii=False)
 
     pt = sum(done[ex["id"]]["prompt_tokens"] for ex in data)

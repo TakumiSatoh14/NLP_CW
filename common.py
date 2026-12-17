@@ -67,7 +67,7 @@ class BM25Retriever:
     BM25 search over "title. text" of every paragraph.
 
     Building the index takes a while, so it is built once and saved to
-    cache_dir; later runs just load it.
+    cache_dir. Later runs just load it.
     """
 
     def __init__(self, corpus, cache_dir="bm25_index", k1=1.2, b=0.75):
