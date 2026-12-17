@@ -11,8 +11,7 @@ Indexed text = title + paragraph text (title helps a lot on HotpotQA: many
 questions name the entity). Retrieval searches the WHOLE pooled collection,
 not the 10 paragraphs shipped with each question.
 
-Evaluation uses dev supporting-fact TITLES only to score retrieval
-(that's evaluation, not training — allowed).
+Supporting-fact titles are used only to evaluate retrieval..
 Metrics:
   - Recall@k  : fraction of gold paragraphs found in top-k (avg over questions)
   - AllGold@k : fraction of questions with BOTH gold paragraphs in top-k
