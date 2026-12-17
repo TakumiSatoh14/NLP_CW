@@ -1,3 +1,11 @@
+"""
+Unit tests for the small helper functions: reading the model's answer,
+matching Wikipedia titles, and the sufficiency gate's decision.
+No API key or data download is needed.
+
+Run from the repository root:
+    python -m unittest discover -s tests -v
+"""
 import unittest
 
 from rag_baseline import parse_answer
@@ -11,6 +19,7 @@ from multihop_rag import (
 
 
 class TestAnswerParsing(unittest.TestCase):
+    """Getting a short, clean answer out of the model's output."""
 
     def test_direct_answer(self):
         self.assertEqual(parse_answer("Answer: London"), "London")
@@ -38,6 +47,7 @@ class TestAnswerParsing(unittest.TestCase):
 
 
 class TestTitleMatching(unittest.TestCase):
+    """Preparing titles for the hop-2 title lookup."""
 
     def test_normalize_title(self):
         self.assertEqual(normalize_title("New York"), "new york")
@@ -50,6 +60,7 @@ class TestTitleMatching(unittest.TestCase):
 
 
 class TestSufficiencyGate(unittest.TestCase):
+    """Reading the gate's decision from call 1."""
 
     def test_sufficient_answer(self):
         out = {
@@ -63,6 +74,8 @@ class TestSufficiencyGate(unittest.TestCase):
         self.assertEqual(result["answer"], "London")
 
     def test_missing_answer(self):
+        # SUFFICIENT but no answer: the gate should search instead, using the
+        # question as the query because no search query was given
         out = {
             "text": '{"status": "SUFFICIENT", "answer": ""}',
             "prompt_tokens": 0,
