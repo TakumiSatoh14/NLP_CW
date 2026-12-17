@@ -1,8 +1,18 @@
 """
-Generate figures for the report using saved experiment results.
-No LLM API calls are required.
+Make the three figures used in the report from the saved runs in runs/.
+No API calls are made.
+
+  Figure 1: ablation results and the cost vs. accuracy trade-off (train_holdout)
+  Figure 2: gold paragraphs found before/after hop 2, and how the gate
+            decided (dev)
+  Figure 3: final dev results against the BM25 baseline, and the error types
+
+Each figure is saved as both PDF and PNG.
 
 Usage:
+    python generate_figures.py --out_dir figures
+
+    # If HotpotQA is already downloaded, this skips checking online:
     HF_HUB_OFFLINE=1 python generate_figures.py --out_dir figures
 """
 import argparse
@@ -19,6 +29,7 @@ from common import load_split
 from hotpot_evaluate_v1 import exact_match_score, f1_score
 
 
+# Shared style for all figures (font sizes, no top/right border, resolution)
 plt.rcParams.update({
     "font.family": "DejaVu Sans",
     "font.size": 9.5,
@@ -37,6 +48,12 @@ plt.rcParams.update({
 
 
 def load_run_metrics(run_dir, data):
+    """
+    Read a run's cache.jsonl and work out the numbers the figures need:
+    EM/F1 (overall, bridge, comparison), gold paragraphs found after hop 1
+    and at the end, calls and tokens per question, gate decisions and
+    error types. Scores are returned as percentages.
+    """
     cache = {}
     with open(os.path.join(run_dir, "cache.jsonl")) as f:
         for line in f:
@@ -56,7 +73,7 @@ def load_run_metrics(run_dir, data):
     bridge_fin = Counter()
     comp_h1 = Counter()
     comp_fin = Counter()
-    gate_stats = {}  # (h1_hits, status) -> [em_sum, count]
+    gate_stats = {}  # (gold found in hop 1, gate decision) -> [sum of EM, count]
     err_cats = Counter()
 
     for ex in data:
@@ -96,6 +113,7 @@ def load_run_metrics(run_dir, data):
         gs[0] += em
         gs[1] += 1
 
+        # Error type for wrong answers (same rules as analyze_multihop.py)
         if em == 0.0:
             if fin == len(gold):
                 err_cats["Reader / Span\n(2/2 Gold)"] += 1
@@ -131,7 +149,7 @@ def load_run_metrics(run_dir, data):
 
 
 def make_fig1_ablation_pareto(holdout_metrics, out_dir):
-    """Fig 1: (a) Ablation Ladder EM & F1, (b) Cost-Accuracy Pareto Frontier."""
+    """Figure 1: (a) EM/F1 of every ablation, (b) tokens per question vs. EM."""
     order = [
         ("closed_book", "Closed-book"),
         ("bm25_k5", "BM25 (k=5)"),
@@ -146,7 +164,7 @@ def make_fig1_ablation_pareto(holdout_metrics, out_dir):
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.3), gridspec_kw={"width_ratios": [1.35, 1.0]})
 
-    # Panel (a): Horizontal grouped bar chart
+    # (a) EM and F1 bars for each method
     labels = [lbl for _, lbl in order]
     ems = [holdout_metrics[k]["em"] for k, _ in order]
     f1s = [holdout_metrics[k]["f1"] for k, _ in order]
@@ -183,7 +201,7 @@ def make_fig1_ablation_pareto(holdout_metrics, out_dir):
     ax1.set_title("(a) Controlled Ablation Study")
     ax1.grid(axis="x", linestyle="--", alpha=0.35)
 
-    # Panel (b): Cost-Accuracy Pareto Frontier (excluding Oracle & Direct-from-Cache)
+    # (b) Tokens per question vs. EM (Oracle and the direct-reader run are left out)
     pareto_keys = [
         ("closed_book", "Closed-book", (8, -4), "#64748B", "o"),
         ("bm25_k5", "BM25 k=5", (8, -6), "#2B6CB0", "o"),
@@ -193,7 +211,7 @@ def make_fig1_ablation_pareto(holdout_metrics, out_dir):
         ("mhr_always_2hop", "Always-2-Hop\n(2.00 calls/q)", (-36, -34), "#C53030", "X"),
         ("mhr_adaptive", "MHR-Harness (Full)\n(1.49 calls/q)", (-96, 8), "#D95F02", "*"),
     ]
-    # Plot frontier line connecting Pareto-optimal points
+    # Dashed line through the methods that give the best EM for their cost
     frontier = ["closed_book", "bm25_k5", "bm25_k5_cot", "mhr_adaptive"]
     fx = [holdout_metrics[k]["avg_tok"] for k in frontier]
     fy = [holdout_metrics[k]["em"] for k in frontier]
@@ -213,7 +231,7 @@ def make_fig1_ablation_pareto(holdout_metrics, out_dir):
             color="#B44A00" if k == "mhr_adaptive" else "#1A202C",
         )
 
-    # Highlight Pareto dominance arrow from Always-2-Hop to MHR-Harness
+    # Arrow from Always-2-Hop to MHR-Harness: fewer tokens and higher EM
     m_all = holdout_metrics["mhr_always_2hop"]
     m_adp = holdout_metrics["mhr_adaptive"]
     ax2.annotate(
@@ -246,10 +264,11 @@ def make_fig1_ablation_pareto(holdout_metrics, out_dir):
 
 
 def make_fig2_retrieval_and_gate(dev_mhr, out_dir):
-    """Fig 2: (a) Evidence Coverage Shift (Hop-1 vs MHR-Harness) on Dev, (b) Gate Calibration."""
+    """Figure 2: (a) gold paragraphs found before/after hop 2, (b) gate decisions (dev)."""
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 4.0))
 
-    # Panel (a): Stacked 0/2, 1/2, 2/2 gold shares before vs after on Full Dev (N=7,405)
+    # (a) Share of questions with 0/2, 1/2 and 2/2 gold paragraphs, after hop 1
+    #     and after MHR-Harness, for bridge and comparison questions
     groups = [
         ("Bridge\nHop-1 (k=5)", dev_mhr["bridge_h1"], dev_mhr["bridge_n"]),
         ("Bridge\nMHR-Harness", dev_mhr["bridge_fin"], dev_mhr["bridge_n"]),
@@ -281,7 +300,8 @@ def make_fig2_retrieval_and_gate(dev_mhr, out_dir):
     ax1.legend(loc="upper center", ncol=3, frameon=True, bbox_to_anchor=(0.5, 1.02), fontsize=7.8)
     ax1.grid(axis="y", linestyle="--", alpha=0.3)
 
-    # Panel (b): Sufficiency Gate Calibration on Dev (N=7,405)
+    # (b) For each number of gold paragraphs found in hop 1, how often the gate
+    #     said SUFFICIENT or SEARCH, and the EM in each case
     buckets = [0, 1, 2]
     suff_shares, search_shares, suff_em, search_em = [], [], [], []
     gs = dev_mhr["gate_stats"]
@@ -320,10 +340,10 @@ def make_fig2_retrieval_and_gate(dev_mhr, out_dir):
 
 
 def make_fig3_dev_results_and_errors(dev_base, dev_mhr, out_dir):
-    """Fig 3: (a) Dev Baseline vs MHR-Harness Breakdown, (b) Dev Error Taxonomy."""
+    """Figure 3: (a) dev EM/F1 of BM25 vs. MHR-Harness, (b) error types on dev."""
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 3.8), gridspec_kw={"width_ratios": [1.2, 1.0]})
 
-    # Panel (a): Dev Overall / Bridge / Comparison (EM & F1)
+    # (a) EM and F1 overall, for bridge and for comparison questions
     cats = ["Overall\n(n=7,405)", "Bridge\n(n=5,918)", "Comparison\n(n=1,487)"]
     base_em = [dev_base["em"], dev_base["bridge_em"], dev_base["comp_em"]]
     mhr_em = [dev_mhr["em"], dev_mhr["bridge_em"], dev_mhr["comp_em"]]
@@ -354,7 +374,7 @@ def make_fig3_dev_results_and_errors(dev_base, dev_mhr, out_dir):
     ax1.legend(loc="upper left", ncol=2, frameon=True, fontsize=7.8)
     ax1.grid(axis="y", linestyle="--", alpha=0.3)
 
-    # Panel (b): Dev Error Taxonomy (n_errors = 3,404)
+    # (b) Share of each error type among the wrong answers
     err_order = [
         "Reader / Span\n(2/2 Gold)",
         "Hop-2 Miss\n(1/2 -> 1/2)",
@@ -390,6 +410,7 @@ def main():
     args = ap.parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
 
+    # Load every train_holdout run used in Figure 1, and the two dev runs
     holdout_data = load_split("train_holdout")
     holdout_runs = [
         "closed_book", "bm25_k5", "bm25_k10", "bm25_k5_cot",
