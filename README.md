@@ -1,14 +1,14 @@
-# 6CCSANLP Coursework — Group 17: `MHR-Harness`
+# NLP Coursework — Group 17: `MHR-Harness`
 
-Multi-hop open-domain QA on **HotpotQA** with `mistral-small-latest` (`temperature=0.0`), retrieving from a pooled corpus of 509,315 HotpotQA Wikipedia paragraphs.
+Multi-hop question answering using **HotpotQA** and `mistral-small-latest` (`temperature=0.0`). The system retrieves relevant information from a combined corpus of 509,315 Wikipedia paragraphs from HotpotQA.
 
-**Method in brief:** retrieve 5 paragraphs with BM25 → the LLM decides whether the evidence is sufficient → if not, it runs a second retrieval for the missing entity (title lookup + BM25) → it answers with Chain-of-Thought over all paragraphs. See the report for details.
+**Method in brief:** First, BM25 retrieves the 5 most relevant paragraphs. The LLM then checks whether they contain enough information to answer the question. If not, it searches again for the missing entity using a title lookup and BM25. Finally, the LLM uses all the retrieved paragraphs to generate an answer with Chain-of-Thought (CoT) reasoning.
 
 **Final result on HotpotQA Dev (N = 7,405, official script):** EM **54.03** / F1 **67.88**, vs. 43.44 / 55.07 for the BM25 baseline.
 
 **Dev predictions for submission:** `runs/dev/mhr_adaptive/pred.json`
 
-**Relation to the lab sheets:** we started from the Week 7 Mistral API call pattern and the Week 9–10 RAG pipeline (retrieve → build context → generate). We replaced the labs' embedding + FAISS retrieval with BM25 over the full corpus, and added our own sufficiency gate, second-hop retrieval and CoT answering.
+**Relation to the lab sheets:** We followed the Mistral API approach from Week 7 and the RAG pipeline from Weeks 9–10, which retrieves relevant information, builds context and generates an answer. Instead of using the labs' embedding and FAISS-based retrieval, we implemented BM25 to search the full corpus. We also added our own sufficiency check, second-hop retrieval and Chain-of-Thought (CoT) answering.
 
 ---
 
@@ -22,10 +22,16 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Set your Mistral API key (or put the same line in a `.env` file):
+Set your Mistral API key:
 
 ```bash
 export MISTRAL_API_KEY="your_mistral_api_key"
+```
+
+or save it in a `.env` file (without `export`):
+
+```bash
+echo 'MISTRAL_API_KEY=your_mistral_api_key' > .env
 ```
 
 Run the unit tests (no API key needed):
@@ -40,7 +46,7 @@ python -m unittest discover -s tests -v
 
 ### Step 1 — Build the corpus
 
-Downloads HotpotQA and builds a deduplicated paragraph corpus (paragraphs only; no questions, answers or labels). The BM25 index is built and cached in `bm25_index/` on first use.
+Downloads HotpotQA and creates a collection of unique paragraphs, removing duplicates. It uses only the paragraphs, not the questions, answers or supporting-fact labels. The BM25 index is created and saved in `bm25_index/` the first time it runs.
 
 ```bash
 python build_corpus.py --out corpus.jsonl
