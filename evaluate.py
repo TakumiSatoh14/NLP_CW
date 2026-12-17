@@ -1,15 +1,17 @@
 """
-Score predictions with the OFFICIAL HotpotQA answer-scoring functions
-(hotpot_evaluate_v1.py: normalize_answer / exact_match_score / f1_score).
+Score a prediction file with EM and F1.
 
+The scoring uses the functions from the official HotpotQA script
+(hotpot_evaluate_v1.py), so the numbers are the same as the official ones.
+Besides the overall score, it also shows scores per question type
+(bridge / comparison) and per level (easy / medium / hard).
+
+Usage:
     python evaluate.py --pred runs/train_holdout/bm25_k5/pred.json --split train_holdout
 
-Also writes gold_<split>.json in the official format, so you can run the
-untouched official script too (do this for the final Dev numbers):
+It also saves the gold answers as gold_<split>.json in the official format.
+This lets you check the final dev numbers with the unmodified official script:
     python hotpot_evaluate_v1.py runs/dev/<run>/pred.json gold_dev.json
-
-Prints overall EM/F1 plus a breakdown by question type (bridge/comparison)
-and level (easy/medium/hard).
 """
 import argparse
 import json
@@ -21,6 +23,7 @@ from common import load_split
 
 
 def to_official_gold(data):
+    """Convert the questions into the gold-file format used by the official script."""
     return [{"_id": ex["id"], "answer": ex["answer"],
              "supporting_facts": [[t, s] for t, s in zip(ex["supporting_facts"]["title"],
                                                          ex["supporting_facts"]["sent_id"])]}
@@ -43,7 +46,8 @@ def main():
         print(f"NOTE: {len(missing)} gold questions have no prediction (scored as 0). "
               "Expected if you used --limit.")
 
-    groups = defaultdict(lambda: [0, 0.0, 0])  # em, f1, n
+    # For each group: [sum of EM, sum of F1, number of questions]
+    groups = defaultdict(lambda: [0, 0.0, 0])
     for ex in data:
         p = pred.get(ex["id"], "")
         em = float(exact_match_score(p, ex["answer"]))

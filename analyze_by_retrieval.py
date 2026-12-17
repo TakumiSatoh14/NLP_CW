@@ -1,13 +1,18 @@
 """
-Answer accuracy split by how much gold evidence the retriever actually found.
-No API calls: reads a finished run's cache.jsonl.
+Show how answer accuracy depends on how many gold paragraphs were retrieved.
 
+For each question we count how many of its two gold paragraphs (matched by
+title) were among the retrieved paragraphs:
+    0/2 = none found, 1/2 = one found, 2/2 = both found
+Then we report EM/F1 for each group, overall and per question type.
+
+It only reads the cache.jsonl of a finished run, so no API calls are made.
+
+Usage:
     python analyze_by_retrieval.py --run runs/train_holdout/bm25_k5
 
-Groups each question by #gold paragraphs (by title) among the retrieved ones:
-    0/2 = no evidence, 1/2 = half the evidence, 2/2 = full evidence
-and reports EM/F1 per group (overall and per question type).
-Uses gold titles for ANALYSIS only -> run on train_holdout during development.
+The gold titles are only used here, for analysis after the run. The QA
+system itself never sees them.
 """
 import argparse
 import json
@@ -31,17 +36,20 @@ def main():
         r = json.loads(line)
         cache[r["id"]] = r
 
+    # (type, group) -> [sum of EM, sum of F1, number of questions]
     stats = defaultdict(lambda: [0.0, 0.0, 0])
     for ex in load_split(args.split, mock=args.mock):
         if ex["id"] not in cache:
-            continue
+            continue  # question not in this run (e.g. a run made with --limit)
         r = cache[ex["id"]]
         gold = set(ex["supporting_facts"]["title"])
         found = len(gold & set(r["retrieved"]))
         bucket = f"{found}/{len(gold)} gold"
         em = float(exact_match_score(r["answer"], ex["answer"]))
         f1 = f1_score(r["answer"], ex["answer"])[0]
-        for key in (("ALL", bucket), (ex["type"], bucket), ("ALL", "total"), (ex["type"], "total")):
+        # Add this question to its group, and to the totals
+        for key in (("ALL", bucket), (ex["type"], bucket),
+                    ("ALL", "total"), (ex["type"], "total")):
             s = stats[key]
             s[0] += em
             s[1] += f1
