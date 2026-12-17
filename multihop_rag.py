@@ -1,35 +1,54 @@
 """
-Adaptive Multi-Hop Reasoning RAG Harness (MHR-Harness) for HotpotQA.
+MHR-Harness: our multi-hop RAG system for HotpotQA.
 
-Extends the single-hop BM25 baseline (rag_baseline.py) using the Week 9/10
-Tools -> Skills -> Harness architecture on the pooled 509k-paragraph HotpotQA
-corpus and Mistral JSON mode.
+It builds on the single-hop BM25 baseline (rag_baseline.py), following the
+Tools -> Skills -> Harness structure from Weeks 9-10:
+  - Tools:   BM25 search over the 509k-paragraph corpus, and the Mistral API
+  - Skills:  small steps that use the tools (decide, search again, answer)
+  - Harness: the code that runs the skills in order for each question
+
+How the full method (--mode adaptive) answers a question:
+  1. BM25 finds the top k1 paragraphs (hop 1).
+  2. Call 1: the LLM reads them and decides if they are enough to answer.
+     If yes, it answers straight away and we stop (only 1 call).
+  3. If not, it names the missing entity and a short search query.
+     We look the entity up by Wikipedia title and also run BM25 on the query,
+     adding k2 new paragraphs (hop 2).
+  4. Call 2: the LLM answers with step-by-step reasoning (CoT) over all
+     the paragraphs.
 
 Modes (--mode):
-    adaptive          : Full MHR-Harness. Hop-1 BM25 -> Reason & Sufficiency Gate
-                        -> stop in 1 call if SUFFICIENT, else targeted Hop-2 BM25
-                        (excluding Hop-1 doc_ids) -> CoT synthesis (Call 2).
-    always_2hop       : Ablation (no sufficiency gate). Always generates a Hop-2
-                        query, retrieves Hop-2 paragraphs, and runs CoT synthesis.
-    cot_only          : Ablation (Week 10 CoT only, no Hop-2 retrieval). Single-hop
-                        BM25 top-k -> CoT JSON synthesis (1 call).
-    direct_from_cache : Ablation (2-hop evidence + direct non-CoT reader). Reuses
-                        the exact retrieved doc_ids from a previous 2-hop cache
-                        (--retrieval_cache) and runs rag_baseline's direct prompt.
+    adaptive          the full method described above
+    always_2hop       ablation: no "enough?" check, always does hop 2
+    cot_only          ablation: CoT answer from hop 1 only, no second search
+    direct_from_cache ablation: reuses the paragraphs found by a previous
+                      2-hop run (--retrieval_cache), but answers directly
+                      without CoT (same prompt as rag_baseline.py)
+    direct_bm25       baseline: BM25 top-k1 and a direct answer, no CoT
 
 Usage:
     export MISTRAL_API_KEY=...
-    # Dry run (no API calls)
-    python multihop_rag.py --mode adaptive --limit 20 --dry_run --run_name dry_test
-    # Development / ablations on fixed train_holdout (2,000 questions)
-    python multihop_rag.py --split train_holdout --mode adaptive --k1 5 --k2 5 --run_name mhr_adaptive
-    # Final evaluation on Dev (run ONCE after method is frozen)
-    python multihop_rag.py --split dev --mode adaptive --k1 5 --k2 5 --run_name mhr_adaptive
 
-Outputs (in runs/<split>/<run_name>/):
-    pred.json     Official HotpotQA format {"answer": {id: ans}, "sp": {id: []}}
-    cache.jsonl   One JSON record per question (resumable; reruns skip finished ids)
-    config.json   All hyperparameters + summary call/token statistics
+    # Test the pipeline without any API calls
+    python multihop_rag.py --mode adaptive --limit 20 --dry_run --run_name dry_test
+
+    # Development and ablations on the 2,000 training holdout questions
+    python multihop_rag.py --split train_holdout --mode adaptive --k1 5 --k2 5 \
+        --run_name mhr_adaptive
+
+    # Final evaluation on dev (run once, with the final method)
+    python multihop_rag.py --split dev --mode adaptive --k1 5 --k2 5 \
+        --run_name mhr_adaptive
+
+    --split train_tune gives 40 other training questions, used only to check
+    that the prompts and JSON output work before running the real experiments.
+
+Each run writes to runs/<split>/<run_name>/:
+    pred.json    predictions in the official HotpotQA format
+                 {"answer": {id: answer}, "sp": {id: []}}
+    cache.jsonl  one line per answered question. If a run stops, running it
+                 again skips the questions that are already done.
+    config.json  all settings, plus a summary of API calls and tokens
 """
 import argparse
 import json
@@ -46,8 +65,11 @@ from common import BM25Retriever, HOLDOUT_FILE, load_corpus, load_split, load_ap
 from rag_baseline import SYSTEM_PROMPT as DIRECT_SYSTEM_PROMPT, build_prompt as build_direct_prompt, parse_answer as parse_direct_answer
 
 # ---------------------------------------------------------------------------
-# Prompts (Tools/Skills layer)
+# Prompts
 # ---------------------------------------------------------------------------
+# REASON_AND_GATE_SYSTEM: call 1 in adaptive mode (enough to answer, or search?)
+# ALWAYS_QUERY_SYSTEM:    call 1 in always_2hop mode (always write a hop-2 query)
+# COT_SYNTHESIS_SYSTEM:   final answer with step-by-step reasoning
 
 REASON_AND_GATE_SYSTEM = (
     "You are a careful multi-hop question answering agent using Wikipedia paragraphs.\n"
@@ -110,11 +132,10 @@ COT_SYNTHESIS_SYSTEM = (
 )
 
 
-# ---------------------------------------------------------------------------
-# Helpers: formatting & parsing
-# ---------------------------------------------------------------------------
+# Helpers for formatting and reading the model's output
 
 def format_context(docs, start_idx=1):
+    """Number the paragraphs and join them into one block of text."""
     return "\n\n".join(
         f"[{start_idx + i}] {d['title']}\n{d['text'].strip()}"
         for i, d in enumerate(docs)
@@ -122,6 +143,7 @@ def format_context(docs, start_idx=1):
 
 
 def clean_answer(ans):
+    """Turn the model's answer into a short clean string (drop "Answer:", quotes, etc.)."""
     if ans is None:
         return ""
     if not isinstance(ans, str):
@@ -135,7 +157,14 @@ def clean_answer(ans):
 
 
 def parse_json_response(text):
-    """Parse JSON from Mistral JSON mode with defensive fence/substring fallback."""
+    """
+    Read the JSON object returned by the model.
+
+    The model sometimes wraps the JSON in ``` fences, adds extra text, or gets
+    cut off. We first try to read the response as plain JSON. If that fails,
+    we look for a JSON block within the text. As a last resort, we extract the
+    required fields individually.
+    """
     if not text:
         return {}
     s = text.strip()
@@ -168,21 +197,22 @@ def parse_json_response(text):
 
 
 def normalize_title(t):
-    """Canonical key for exact Wikipedia title lookup (pure document metadata)."""
+    """Lowercase a title and remove punctuation, so titles can be matched exactly."""
     t = re.sub(r"[^\w\s]", " ", (t or "").lower())
     return " ".join(t.split())
 
 
 def strip_parenthetical(t):
+    """Remove a trailing "(...)" from a title, e.g. "Mercury (planet)" -> "Mercury"."""
     return re.sub(r"\s*\([^)]*\)\s*$", "", (t or "").strip())
 
 
-# ---------------------------------------------------------------------------
-# Layer 1: Tools (BM25 Search Tool + Rate-Limited Mistral LLM Tool)
-# ---------------------------------------------------------------------------
+
+# Layer 1: Tools (BM25 search and the Mistral API)
+
 
 class RateLimiter:
-    """Global (all threads) cap on requests per second."""
+    """Limit the number of requests per second, shared by all threads."""
 
     def __init__(self, rps):
         self.interval = 1.0 / max(rps, 1e-6)
@@ -200,13 +230,17 @@ class RateLimiter:
 
 
 class BM25SearchTool:
-    """Thread-safe wrapper around common.BM25Retriever with optional exact-title anchoring."""
+    """
+    BM25 search that can safely be used from several threads, plus a lookup
+    of paragraphs by their Wikipedia title (used in hop 2).
+    """
 
     def __init__(self, retriever, corpus):
         self.retriever = retriever
         self.corpus = corpus
         self._lock = threading.Lock()
-        # Build lightweight title lookup over corpus metadata (titles only, no labels)
+        # Title -> paragraph ids. Only the corpus titles are used here, never
+        # the gold labels. base_title_index holds titles without "(...)".
         self.exact_title_index = {}
         self.base_title_index = {}
         for d in corpus:
@@ -219,12 +253,18 @@ class BM25SearchTool:
                 self.base_title_index.setdefault(bt, []).append(doc_id)
 
     def batch_search(self, queries, k):
+        """Run BM25 for many queries at once (used for hop 1)."""
         with self._lock:
             ids, scores = self.retriever.search(queries, k=k)
         return ids, scores
 
     def title_lookup(self, entity, max_hits=2, exclude_ids=None):
-        """Exact normalized Wikipedia title match (plus unambiguous parenthetical fallback)."""
+        """
+        Find paragraphs whose title matches the entity name exactly.
+
+        If nothing matches, also try titles with a "(...)" part removed, but
+        only when that gives 1-3 results, so we do not add many wrong pages.
+        """
         if not entity:
             return []
         exclude = set(exclude_ids or [])
@@ -241,7 +281,7 @@ class BM25SearchTool:
                     seen_titles.add(title)
                     if len(hits) >= max_hits:
                         return hits
-        # Try base title matches if no exact match is found.
+        # No exact match: try titles without the "(...)" part
         if not hits:
             cands = [i for i in self.base_title_index.get(key, []) if i not in exclude]
             if 1 <= len(cands) <= 3:
@@ -250,6 +290,13 @@ class BM25SearchTool:
         return hits
 
     def search_one(self, query, top_k, exclude_ids=None, target_entity=None, use_title_anchor=True):
+        """
+        Hop-2 search: return top_k new paragraphs for one query.
+
+        Up to 2 paragraphs come from the title lookup of target_entity; the
+        rest come from BM25. Paragraphs in exclude_ids (hop 1) and repeated
+        titles are skipped. Returns (ids, paragraphs, titles found by lookup).
+        """
         exclude = set(exclude_ids or [])
         title_hits = []
         if use_title_anchor and target_entity:
@@ -279,12 +326,17 @@ class BM25SearchTool:
         return picked, [self.corpus[i] for i in picked], [self.corpus[i]["title"] for i in title_hits]
 
     def _tokenize_one(self, query):
+        """Tokenise one query the same way as the index."""
         import bm25s
         return bm25s.tokenize([query], stopwords="en", stemmer=self.retriever.stemmer, show_progress=False)
 
 
 class MistralLLMTool:
-    """Rate-limited, retrying Mistral chat completion tool with JSON mode support."""
+    """
+    Sends requests to Mistral. It limits the request rate, retries failed
+    requests, and can ask for JSON output. With dry_run=True it returns fake
+    answers so the pipeline can be tested without the API.
+    """
 
     def __init__(self, model, temperature=0.0, max_tokens=256, rps=1.0, dry_run=False):
         self.model = model
@@ -301,8 +353,12 @@ class MistralLLMTool:
             self.client = Mistral(api_key=load_api_key())
 
     def complete_batch(self, items, tag="batch", poll_seconds=5):
-        """Submit a list of {custom_id, system, user, json_mode, max_tokens} via Mistral Batch API.
-        Returns dict[custom_id] -> {'text', 'prompt_tokens', 'completion_tokens'}.
+        """
+        Send many requests at once with the Mistral Batch API and wait for them.
+
+        items: list of {custom_id, system, user, json_mode, max_tokens}
+        Returns {custom_id: {"text", "prompt_tokens", "completion_tokens"}}.
+        Any request missing from the batch output is sent again one by one.
         """
         if not items:
             return {}
@@ -386,7 +442,7 @@ class MistralLLMTool:
                 "completion_tokens": int(usage.get("completion_tokens", 0)),
             }
 
-        # Retry missing batch responses individually.
+        # Send any requests missing from the batch output again, one by one
         missing = [it for it in items if it["custom_id"] not in results]
         if missing:
             print(f"[batch:{tag}] falling back to realtime for {len(missing)} missing requests")
@@ -397,10 +453,11 @@ class MistralLLMTool:
         return results
 
     def complete(self, system, user, json_mode=True, max_tokens=None):
+        """Send one request and return its text and token counts."""
         mt = max_tokens or self.max_tokens
         if self.dry_run:
             if json_mode and '"status"' in system:
-                # Simulate both gate outcomes during dry runs.
+                # Dry run: randomly pretend the gate said SEARCH or SUFFICIENT
                 is_search = (hash(user) % 2 == 0)
                 if is_search:
                     payload = {
@@ -463,11 +520,18 @@ class MistralLLMTool:
         raise RuntimeError("Mistral API failed 12 times in a row; rerun to resume from cache.")
 
 
-# ---------------------------------------------------------------------------
-# Layer 2: Skills (Retrieval, Reason-and-Gate, Always-Query, Synthesis, Direct)
-# ---------------------------------------------------------------------------
+
+# Layer 2: Skills (the steps that use the tools)
+
 
 def parse_gate_output(out, question):
+    """
+    Read the result of call 1 (adaptive mode).
+
+    If the output is unclear we choose the safe option and search:
+    an unknown status becomes SEARCH, SUFFICIENT without an answer becomes
+    SEARCH, and an empty search query falls back to the entity or question.
+    """
     parsed = parse_json_response(out["text"])
     thought = str(parsed.get("thought", "")).strip()
     status = str(parsed.get("status", "SEARCH")).strip().upper()
@@ -493,12 +557,14 @@ def parse_gate_output(out, question):
 
 
 def reason_and_gate_skill(llm, question, hop1_docs):
+    """Call 1 (adaptive): are the hop-1 paragraphs enough, or what should we search?"""
     user = f"Hop-1 Paragraphs:\n{format_context(hop1_docs, start_idx=1)}\n\nQuestion: {question}"
     out = llm.complete(REASON_AND_GATE_SYSTEM, user, json_mode=True)
     return parse_gate_output(out, question)
 
 
 def parse_always_query_output(out, question):
+    """Read the result of call 1 in always_2hop mode (the hop-2 query)."""
     parsed = parse_json_response(out["text"])
     thought = str(parsed.get("thought", "")).strip()
     target_entity = str(parsed.get("target_entity", "")).strip()
@@ -514,12 +580,14 @@ def parse_always_query_output(out, question):
 
 
 def always_query_skill(llm, question, hop1_docs):
+    """Call 1 (always_2hop): always ask for a hop-2 search query."""
     user = f"Hop-1 Paragraphs:\n{format_context(hop1_docs, start_idx=1)}\n\nQuestion: {question}"
     out = llm.complete(ALWAYS_QUERY_SYSTEM, user, json_mode=True)
     return parse_always_query_output(out, question)
 
 
 def parse_cot_output(out):
+    """Read the CoT answer. If the JSON has no answer, fall back to "Answer: ..."."""
     parsed = parse_json_response(out["text"])
     thought = str(parsed.get("thought", "")).strip()
     answer = clean_answer(parsed.get("answer", ""))
@@ -534,6 +602,7 @@ def parse_cot_output(out):
     }
 
 
+# Hop-2 search, then put the hop-1 and hop-2 paragraphs together
 def hop2_retrieval_merge_skill(
     search_tool, hop1_ids, hop1_docs, search_query, k2, target_entity=None, use_title_anchor=True
 ):
@@ -550,6 +619,8 @@ def hop2_retrieval_merge_skill(
 
 
 def cot_synthesis_skill(llm, question, docs, hop1_thought=None):
+    """Final call: answer with step-by-step reasoning over all paragraphs.
+    The reasoning from call 1 is passed along if there is one."""
     parts = [f"Paragraphs:\n{format_context(docs, start_idx=1)}"]
     if hop1_thought:
         parts.append(f"Initial Hop-1 Analysis: {hop1_thought}")
@@ -560,6 +631,7 @@ def cot_synthesis_skill(llm, question, docs, hop1_thought=None):
 
 
 def direct_reader_skill(llm, question, docs):
+    """Answer directly without CoT, using the same prompt as rag_baseline.py."""
     user = build_direct_prompt(question, docs)
     out = llm.complete(DIRECT_SYSTEM_PROMPT, user, json_mode=False, max_tokens=64)
     return {
@@ -570,11 +642,16 @@ def direct_reader_skill(llm, question, docs):
     }
 
 
-# ---------------------------------------------------------------------------
-# Layer 3: Harness Orchestration
-# ---------------------------------------------------------------------------
+
+# Layer 3: Harness (runs the skills for one question)
+
 
 def run_question_harness(ex, hop1_ids, search_tool, corpus, llm, args, cached_doc_ids=None):
+    """
+    Answer one question with the chosen --mode and return a record for
+    cache.jsonl (answer, paragraphs used, reasoning, calls and tokens).
+    Used with --backend realtime.
+    """
     question = ex["question"]
 
     if args.mode == "direct_from_cache":
@@ -679,7 +756,7 @@ def run_question_harness(ex, hop1_ids, search_tool, corpus, llm, args, cached_do
             "completion_tokens": c1["completion_tokens"] + c2["completion_tokens"],
         }
 
-    # Default: adaptive (Full MHR-Harness)
+    # adaptive mode (the full method)
     c1 = reason_and_gate_skill(llm, question, hop1_docs)
     if c1["status"] == "SUFFICIENT":
         return {
@@ -734,7 +811,10 @@ def run_question_harness(ex, hop1_ids, search_tool, corpus, llm, args, cached_do
 
 
 def load_train_tune_split(size=40, seed=123, holdout_file=HOLDOUT_FILE):
-    """Load a tiny slice of TRAIN strictly disjoint from train_holdout (for prompt sanity checks)."""
+    """
+    Load 40 random training questions that are not in train_holdout.
+    Only used to check the prompts and JSON output before the real runs.
+    """
     from datasets import load_dataset
     holdout_ids = set(json.load(open(holdout_file))) if os.path.exists(holdout_file) else set()
     ds = load_dataset("hotpotqa/hotpot_qa", "distractor", split="train")
@@ -744,12 +824,17 @@ def load_train_tune_split(size=40, seed=123, holdout_file=HOLDOUT_FILE):
     return [pool[i] for i in idxs]
 
 
-# ---------------------------------------------------------------------------
-# Main CLI
-# ---------------------------------------------------------------------------
+
+# Batch mode (--backend batch)
+
 
 def run_batch_harness(todo, search_tool, corpus, llm, args, cached_retrieval, cache_path, done):
-    """Execute all pending questions in 1 or 2 synchronized Mistral Batch API waves."""
+    """
+    Same as run_question_harness, but for all questions at once with the
+    Batch API. One-call modes need one batch. adaptive and always_2hop need
+    two: call 1 for every question, then hop-2 search, then call 2 for the
+    questions that still need it.
+    """
     def save_recs(recs):
         with open(cache_path, "a") as f:
             for rec in recs:
@@ -808,7 +893,7 @@ def run_batch_harness(todo, search_tool, corpus, llm, args, cached_retrieval, ca
         save_recs(recs)
         return
 
-    # Two-wave batch for adaptive / always_2hop
+    # adaptive / always_2hop: first batch = call 1 for every question
     stage1_reqs = []
     stage1_meta = {}
     for ex, row in todo:
@@ -860,6 +945,7 @@ def run_batch_harness(todo, search_tool, corpus, llm, args, cached_retrieval, ca
     if finished_recs:
         save_recs(finished_recs)
 
+    # Second batch = call 2 (CoT answer) for the questions that searched again
     if stage2_reqs:
         outs2 = llm.complete_batch(stage2_reqs, tag=f"{args.run_name}_hop2")
         recs2 = []
@@ -879,12 +965,16 @@ def run_batch_harness(todo, search_tool, corpus, llm, args, cached_retrieval, ca
         save_recs(recs2)
 
 
+
+# Main
+
+
 def main():
     ap = argparse.ArgumentParser(description="Adaptive Multi-Hop Reasoning RAG Harness (MHR-Harness)")
     ap.add_argument("--split", choices=["train_holdout", "dev", "train_tune"], default="train_holdout")
     ap.add_argument("--mode", choices=["adaptive", "always_2hop", "cot_only", "direct_from_cache", "direct_bm25"], default="adaptive")
     ap.add_argument("--backend", choices=["realtime", "batch"], default="realtime",
-                    help="realtime: threaded chat API | batch: Mistral Batch API (50% cheaper, higher throughput)")
+                    help="realtime: threaded chat API | batch: Mistral Batch API (50%% cheaper, higher throughput)")
     ap.add_argument("--k1", type=int, default=5, help="Hop-1 BM25 paragraphs")
     ap.add_argument("--k2", type=int, default=5, help="Hop-2 BM25 new paragraphs (excluding Hop-1)")
     ap.add_argument("--model", default="mistral-small-latest")
@@ -933,7 +1023,7 @@ def main():
         search_tool = BM25SearchTool(retriever, corpus)
         hop1_all_ids, _ = search_tool.batch_search([ex["question"] for ex in data], k=args.k1)
 
-    # Resume support
+    # If an earlier run was stopped, skip the questions it already answered
     cache_path = os.path.join(out_dir, "cache.jsonl")
     done = {}
     if os.path.exists(cache_path):
@@ -980,7 +1070,7 @@ def main():
                     r = fut.result()
                     done[r["id"]] = r
 
-    # Save official HotpotQA prediction file
+    # Save predictions in the official HotpotQA format
     pred = {
         "answer": {ex["id"]: done[ex["id"]]["answer"] for ex in data},
         "sp": {ex["id"]: [] for ex in data},
