@@ -1,16 +1,22 @@
 """
-Build the pooled HotpotQA retrieval corpus (distractor config, train + validation).
+Build the paragraph corpus that we search over.
+
+We collect all Wikipedia paragraphs from the HotpotQA training and validation
+sets (distractor version), remove duplicates, and save them in one corpus.
 
 Usage:
     python build_corpus.py --out corpus.jsonl
 
-Each line of corpus.jsonl:
+Each line of corpus.jsonl looks like:
     {"doc_id": int, "title": str, "sentences": [str, ...], "text": str}
 
-- Dedup key = (title, full paragraph text), as specified by the coursework.
-- `sentences` keeps the original sentence list, so sentence index i == the
-  index HotpotQA uses in supporting_facts (title, sent_id).
-- Only document text + metadata go in. No answers, no supporting_facts.
+Notes:
+- We treat two paragraphs as duplicates only if both their titles and full
+  text are identical.
+- We keep the original sentences in each paragraph so that sentence numbers
+  stay consistent with HotpotQA's supporting facts.
+- The corpus contains only Wikipedia paragraphs. Questions, answers and
+  supporting facts are never included.
 """
 import argparse
 import json
@@ -18,22 +24,25 @@ from collections import Counter
 
 
 def iter_paragraphs(split):
-    """Yield (title, sentences) for every paragraph in every example's context."""
+    """Go through every question and return each of its paragraphs as (title, sentences)."""
     for ex in split:
         ctx = ex["context"]
-        # HF format: context = {"title": [t1..t10], "sentences": [[s..], ..]}
+        # In the Hugging Face version, each question has ~10 paragraphs:
+        # context = {"title": [title1, title2, ...], "sentences": [[...], [...], ...]}
         for title, sents in zip(ctx["title"], ctx["sentences"]):
             yield title, list(sents)
 
 
 def build(splits):
+    """Remove duplicate paragraphs and return the corpus plus some counts."""
+    # seen: (title, text) -> doc_id, used to skip duplicates
     corpus, seen = [], {}
     total, per_split = 0, Counter()
     for name, split in splits.items():
         for title, sents in iter_paragraphs(split):
             total += 1
             per_split[name] += 1
-            text = "".join(sents)          # HotpotQA sentences carry their own leading spaces
+            text = "".join(sents)  # the sentences already include their leading spaces
             key = (title, text)
             if key in seen:
                 continue
@@ -52,9 +61,12 @@ def build(splits):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="corpus.jsonl")
-    ap.add_argument("--mock", help="path to a local JSON file {split: [examples]} for testing")
+    ap.add_argument("--mock",
+                    help="use a small local JSON file instead of downloading "
+                         "HotpotQA (for testing)")
     args = ap.parse_args()
 
+    # Load HotpotQA (or a small test file)
     if args.mock:
         splits = json.load(open(args.mock))
     else:
@@ -63,6 +75,8 @@ def main():
         splits = {"train": ds["train"], "validation": ds["validation"]}
 
     corpus, stats = build(splits)
+
+    # Save the corpus and its statistics
     with open(args.out, "w") as f:
         for d in corpus:
             f.write(json.dumps(d, ensure_ascii=False) + "\n")
