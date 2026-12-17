@@ -1,4 +1,7 @@
-"""Shared helpers: data splits + cached BM25 index."""
+"""
+Helper functions used by the other scripts: loading the API key, the corpus
+and the data splits, and a BM25 retriever that saves its index to disk.
+"""
 import json
 import os
 import random
@@ -8,7 +11,9 @@ import Stemmer
 
 HOLDOUT_FILE = "train_holdout_ids.json"
 
+
 def load_api_key():
+    """Read the Mistral API key from the environment, or from a .env file."""
     api_key = os.environ.get("MISTRAL_API_KEY")
 
     if not api_key and os.path.exists(".env"):
@@ -24,18 +29,28 @@ def load_api_key():
 
     return api_key
 
+
 def load_corpus(path="corpus.jsonl"):
+    """Load the paragraph corpus made by build_corpus.py (one JSON per line)."""
     return [json.loads(l) for l in open(path)]
 
 
 def load_split(split, holdout_file=HOLDOUT_FILE, holdout_size=2000, seed=42, mock=None):
-    """split: 'train_holdout' (dev decisions) or 'dev' (final eval only)."""
+    """
+    Load the questions for one split.
+
+    - "train_holdout": 2,000 training questions used for all development
+      decisions (baselines, ablations, choosing the method).
+    - "dev": the official HotpotQA validation set, used only for the final run.
+    """
     hf_split = "validation" if split == "dev" else "train"
     if mock:
         data = json.load(open(mock))[hf_split]
     else:
         from datasets import load_dataset
         data = load_dataset("hotpotqa/hotpot_qa", "distractor", split=hf_split)
+    # The holdout questions are picked at random once and saved to a file,
+    # so every run uses exactly the same 2,000 questions.
     if split == "train_holdout":
         if os.path.exists(holdout_file):
             keep = set(json.load(open(holdout_file)))
@@ -48,7 +63,12 @@ def load_split(split, holdout_file=HOLDOUT_FILE, holdout_size=2000, seed=42, moc
 
 
 class BM25Retriever:
-    """BM25 over title + text. Index is built once and cached to disk."""
+    """
+    BM25 search over "title. text" of every paragraph.
+
+    Building the index takes a while, so it is built once and saved to
+    cache_dir; later runs just load it.
+    """
 
     def __init__(self, corpus, cache_dir="bm25_index", k1=1.2, b=0.75):
         self.corpus = corpus
@@ -63,6 +83,7 @@ class BM25Retriever:
             self.bm25.save(cache_dir)
 
     def search(self, queries, k):
+        """Return the top-k paragraph ids and scores for each query."""
         tok = bm25s.tokenize(queries, stopwords="en", stemmer=self.stemmer, show_progress=False)
         ids, scores = self.bm25.retrieve(tok, k=k, show_progress=True, n_threads=-1)
         return ids, scores
